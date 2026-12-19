@@ -27,7 +27,11 @@ async function startNats({ timeoutMs = 30_000 } = {}) {
   // Wait for an in-flight `docker run`, so an interrupt cannot leak the container.
   const stop = () =>
     (stopping ??= (async () => {
-      await started?.catch(() => {});
+      try {
+        await started;
+      } catch {
+        /* a failed start still needs the removal below */
+      }
       // `docker rm -f` exits 0 for a missing container; any other failure keeps the sweep.
       await remove();
       unregister();
@@ -78,9 +82,13 @@ async function startNats({ timeoutMs = 30_000 } = {}) {
       } catch (err) {
         if (Date.now() > deadline)
           throw new Error(`NATS not ready: ${err.message}`, { cause: err });
-        await new Promise(r => setTimeout(r, 100)); // allow-promise: retry pacing until deadline, no readiness event exists before the port accepts
+        await sleep(100); // allow-timer: retry pacing until the deadline, no readiness event exists before the port accepts
       } finally {
-        await nc?.close().catch(() => {});
+        try {
+          await nc?.close();
+        } catch {
+          /* already closed */
+        }
       }
     }
     return { name, port, url, stop };

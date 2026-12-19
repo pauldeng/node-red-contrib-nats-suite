@@ -59,7 +59,13 @@ async function startNodeRed({
         throw new Error('Node-RED ignored SIGTERM and needed SIGKILL');
     })());
 
-  unregister = register(() => stop().catch(() => {}), sweep);
+  unregister = register(async () => {
+    try {
+      await stop();
+    } catch {
+      /* interrupt path: the exit sweep is the fallback */
+    }
+  }, sweep);
   const wait = async (set, match, ms, description) => {
     const result = Promise.withResolvers();
     const waiter = { match, resolve: result.resolve, reject: result.reject };

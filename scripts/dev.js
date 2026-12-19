@@ -17,12 +17,20 @@ async function main() {
     });
     console.log(`NATS:   ${nats.url}\nEditor: ${red.base}\nCtrl+C to stop`);
   } catch (err) {
-    await red?.stop().catch(() => {});
+    try {
+      await red?.stop();
+    } catch {
+      /* report the start error below */
+    }
     await nats.stop();
     throw err;
   }
 }
-main().catch(err => {
-  console.error(err);
-  process.exitCode = 1;
-});
+(async () => {
+  try {
+    await main();
+  } catch (err) {
+    console.error(err);
+    process.exitCode = 1;
+  }
+})();
