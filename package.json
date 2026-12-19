@@ -40,13 +40,13 @@
     }
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "test": "node --test --test-concurrency=1 \"test/runtime/**/*.test.js\"",
     "test:runtime": "node --test --test-concurrency=1 \"test/runtime/**/*.test.js\"",
     "coverage": "c8 --reporter=text-summary --reporter=text --include=\"nodes/**\" --include=\"lib/**\" npm run test:runtime",
     "test:ui": "playwright test",
     "test:ui:smoke": "playwright test smoke",
     "dev": "node scripts/dev.js",
-    "test:watch": "node --test --watch --test-concurrency=1 \"test/**/*.test.js\"",
+    "test:watch": "node --test --watch --test-concurrency=1 \"test/runtime/**/*.test.js\"",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

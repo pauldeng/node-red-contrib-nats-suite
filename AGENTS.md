@@ -7,16 +7,14 @@ Floors: Node.js `>=22.9.0`, Node-RED `>=5.0.0`, nats-server `>=2.14`. No new run
 ## Commands
 
 ```bash
-docker compose up -d nats-server nodered
-npm test                          # real stack; node:test --test-concurrency=1
-node --test --test-concurrency=1 test/<file>.test.js   # focused; npm test -- file still runs the glob
+npm test                          # test/runtime: pinned NATS in Docker + Node-RED child; --test-concurrency=1
+node --test --test-concurrency=1 test/runtime/<file>.test.js   # focused; npm test -- file still runs the glob
+npm run test:ui                   # Playwright editor specs
 npm run lint
 npm pack --dry-run
 ```
 
-After `nodes/*.js` edits: `docker compose restart nodered` before any container test — Node-RED `require()`-caches the module at process start; flow redeploy does not reload it.
-
-After `nodes/*.html` edits: restart `nodered` and hard-reload the editor (`Ctrl+Shift+R`). A plain refresh serves the cached `/nodes` bundle.
+Each test file starts its own Node-RED child, so `nodes/*.js` edits need no restart. After `nodes/*.html` edits in a dev editor (`npm run dev`), hard-reload (`Ctrl+Shift+R`); a plain refresh serves the cached `/nodes` bundle.
 
 ## Releasing
 

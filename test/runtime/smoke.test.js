@@ -1,6 +1,6 @@
 'use strict';
 // publish -> real NATS -> subscribe through a deployed flow in a real
-// Node-RED child. Ported from test/smoke.test.js (compose harness).
+// Node-RED child. Ported from test/smoke.test.js.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');

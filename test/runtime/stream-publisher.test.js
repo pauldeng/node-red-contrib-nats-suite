@@ -17,6 +17,7 @@
 //   falsy payload matrix (D23)       -> 'payload matrix ...' (upgrade.test.js payload matrix, stream column)
 //   destination subject validation (D20), single and batch
 //     -> 'invalid destination subjects ...' (contracts.test.js stream-publisher validation)
+//   repeating cron cadence (R23, LOCAL_TIER) -> 'schedule: a repeating cron ...'
 //   native schedule delivery, config schedule fields, msg.schedule precedence
 //     -> 'schedule: ...'             (jetstream.test.js schedule once / config fields / override)
 //   tracing header on and off        -> 'tracing: ...' (jetstream.test.js tracing on / off)
@@ -27,10 +28,7 @@
 //     -> 'close ...'                (stream-publisher-close.test.js)
 //   partial redeploy of the modified node -> 'partial redeploy ...' (new; an unchanged sibling is not restarted)
 //
-// Dropped (duplicate of): recurring cron cadence (server behavior, not node code;
-//   configured cron and at, and the msg.schedule override, are checked through the
-//   stored schedule header and target in 'schedule: ...'),
-//   editor-theme-core.test.js (HTML parsers, T6).
+// Dropped: editor-source.test.js (HTML parsers; moved to test/runtime/editor-source.test.js).
 // Not moved, assigned to the integration owner (T5d): the legacy example 02 case in
 //   contracts.test.js spans stream-publisher AND stream-consumer; keep the original
 //   until it is moved. C11 (section 28): wait for the stream-publisher status
@@ -47,6 +45,8 @@ const { connect } = require('@nats-io/transport-node');
 const { jetstream, jetstreamManager } = require('@nats-io/jetstream');
 const { startNodeRed } = require('../helpers/node-red');
 const { startNats } = require('../helpers/nats');
+
+const localTier = process.env.LOCAL_TIER === '1' ? false : 'local tier';
 
 const uid = () => randomBytes(4).toString('hex');
 const packageDir = path.resolve(__dirname, '../..');
@@ -342,6 +342,14 @@ return msg;`,
         'cfgsched'
       ),
       inject('cs-over', 'cs-over', [['payload', 'over', 'str']]),
+      fn(
+        'cs-cron',
+        `msg.subject = '${subj('cs.cron')}';
+msg.schedule = { specification: { cron: '*/2 * * * * *' }, target: '${subj('cs.tick')}' };
+return msg;`,
+        'cfgsched'
+      ),
+      inject('cs-cron', 'cs-cron', [['payload', 'tick', 'str']]),
       // tracing: on through srv2, off with a msg.options attempt through pub
       inject('tr-on', 'trace', [['payload', 'traced', 'str']]),
       inject('tr-off', 'pub', [
@@ -732,6 +740,32 @@ return msg;`,
       ['0 0 0 2 2 *', subj('cs.other')],
     ]);
   });
+
+  test(
+    'schedule: a repeating cron delivers on its cadence (R23)',
+    { skip: localTier },
+    async () => {
+      await jsm.consumers.add(S('CS'), {
+        durable_name: 'cron',
+        filter_subject: subj('cs.tick'),
+        ack_policy: 'explicit',
+      });
+      const consumer = await js.consumers.get(S('CS'), 'cron');
+      await fire('cs-cron', m => m.payload === 'tick');
+      const times = [];
+      for (let i = 0; i < 2; i++) {
+        const m = await consumer.next({ expires: 10_000 });
+        assert.equal(m?.string(), 'tick');
+        times.push(Date.now());
+        m.ack();
+      }
+      const gap = times[1] - times[0];
+      assert.ok(
+        gap > 500 && gap < 6000,
+        `gap ${gap}ms is about the 2 s cadence`
+      );
+    }
+  );
 
   test('tracing: the header follows the server node switch only', async () => {
     const events = nc.subscribe(traceSubject, { max: 1, timeout: 10_000 });

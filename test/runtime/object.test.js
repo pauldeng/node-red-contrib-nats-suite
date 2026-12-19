@@ -18,12 +18,9 @@
 // New: falsy matrix, msg precedence, watch events, a multi-chunk object (3 MiB with LOCAL_TIER=1), partial
 // redeploy of a watcher, close against a dead port and a blackhole socket.
 // Dropped (duplicate of a kept test): every direct-library case above; the
-// editor-source checks stay with editor-theme-*.test.js until T6.
-// Kept elsewhere until replaced (the integration owner must NOT delete them yet):
-//   test/promotion.test.js 'promoted nodes balance connection users and status listeners on close'
-//     (connection-user and status-listener ownership; no black-box observable exists);
-//   test/promotion.test.js shipped-example import/redeploy checks;
-//   test/runtime/contracts.test.js example 05 row. The example 04 row moves here.
+// editor-source checks are in editor-source.test.js.
+// Elsewhere: connection-user ownership is in server.test.js, the shipped-example redeploy
+//   in upgrade.test.js, the 1.0.1 example 05 row in contracts.test.js.
 //
 // msg.error.code: these nodes raise plain Errors (no code), so Catch is
 // asserted by message and source id.

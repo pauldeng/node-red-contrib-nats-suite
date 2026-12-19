@@ -5,7 +5,7 @@
 // (what they call, not a NATS client). The deployed behavior of the same
 // helpers is covered by each node's runtime test (missing server config: R21).
 //
-// Moved from test/lib.test.js (old file deleted in T5d):
+// Moved from test/lib.test.js (old file deleted):
 //   resolveServer x3, attachStatus x4, toPayload x3, fromMsg x5, parseDuration x2,
 //   parseSize x2          -> kept below, same names, with one change:
 //   resolveServer failure paths now also pin the input handler (R21).

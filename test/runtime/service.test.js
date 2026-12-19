@@ -17,11 +17,8 @@
 //     unknown operation -> Catch                               -> 'start, stop, reset ...'
 //   test/contracts.test.js example 05 row stays there (it covers the service flow of the 1.0.1 example);
 //     the health and nats-stats modes it touches get one test here.
-// Kept elsewhere until replaced (the integration owner must NOT delete them yet):
-//   test/promotion.test.js 'promoted nodes balance connection users and status listeners on close'
-//     (connection-user and status-listener ownership; no black-box observable exists);
-//   test/promotion.test.js shipped-example import/redeploy checks (examples 04 and 05);
-//   test/runtime/contracts.test.js example 05 row.
+// Elsewhere: connection-user ownership is in server.test.js, the shipped-example redeploy
+//   in upgrade.test.js, the 1.0.1 example 05 row in contracts.test.js.
 // New: respond falsy matrix (D23), request decode, msg precedence, partial redeploy,
 // close against a dead port and a blackhole socket.
 // Dropped (duplicate of a kept test): every direct-library case above and the

@@ -14,7 +14,7 @@ A comprehensive Node-RED module for NATS (NATS Messaging System) with support fo
 - **Current version**: `1.0.0`
 - **Stability**: APIs and node options may still change between minor versions.
 - **Requires**: Node-RED `>= 5.0.0`, Node.js `>= 22.13.0`, NATS Server `>= 2.14` (JetStream enabled for JetStream/KV/Object Store features).
-- Automated tests are in `test/` (`npm test` against the Docker stack).
+- Automated tests are in `test/` (`npm test` starts a pinned NATS in Docker and Node-RED as a child process; `npm run test:ui` runs the editor specs).
 
 ## Features
 
