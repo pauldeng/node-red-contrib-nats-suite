@@ -42,6 +42,9 @@
   },
   "scripts": {
     "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "test:runtime": "node --test --test-concurrency=1 \"test/runtime/**/*.test.js\"",
+    "coverage": "c8 --reporter=text-summary --reporter=text --include=\"nodes/**\" --include=\"lib/**\" npm run test:runtime",
+    "dev": "node scripts/dev.js",
     "test:watch": "node --test --watch --test-concurrency=1 \"test/**/*.test.js\"",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -71,7 +74,7 @@
     "@nats-io/transport-node": "3.4.0"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=24"
   },
   "repository": {
     "type": "git",
@@ -83,9 +86,11 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "c8": "12.0.0",
     "eslint": "^10.8.1",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.11.0",
+    "node-red": "5.0.12",
     "prettier": "^3.9.6"
   }
 }
