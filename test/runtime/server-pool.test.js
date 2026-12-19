@@ -5,10 +5,15 @@
 const { describe, test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { execFile, execFileSync } = require('node:child_process');
+const { promisify } = require('node:util');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { connect } = require('@nats-io/transport-node');
 const { startNodeRed } = require('../helpers/node-red');
-const { startNats } = require('../helpers/nats');
+const { startNats, IMAGE } = require('../helpers/nats');
+const { register } = require('../helpers/cleanup');
+
+const run = promisify(execFile);
 
 describe('server-pool', () => {
   let a, b, red, ncA, ncB;
@@ -195,26 +200,35 @@ describe('server-pool', () => {
         red.waitForStatus('n-sub', s => s.fill === 'green'),
         red.deploy(flow),
       ]);
-      // Observe from before the inject to 2 s after the set completed.
-      const left = red.waitForStatus('n-sub', s => s.fill !== 'green', 2000); // allow-timer: bounded negative assertion
-      const settle = async () => {
+      // A status watcher from before the inject sees every change; for the
+      // negative case the 2 s window starts only after the set-servers output (C11).
+      let left = false;
+      const leaving = (async () => {
         try {
-          await left;
-          return 'left';
-        } catch (err) {
-          assert.match(err.message, /^timed out waiting for/);
-          return 'stayed';
+          await red.waitForStatus('n-sub', s => s.fill !== 'green', 30_000);
+          left = true;
+        } catch {
+          /* no change within the deadline */
         }
-      };
-      const pending = settle();
+      })();
       const [setMsg] = await Promise.all([
         red.waitForDebug(d => Array.isArray(d.msg?.payload)),
         red.inject('i-set'),
       ]);
       const ports = setMsg.msg.payload.join();
       assert.ok(ports.includes(a.port) && ports.includes(b.port), ports);
-      const settled = await pending;
-      assert.equal(settled, reconnectAfterSet ? 'left' : 'stayed');
+      if (reconnectAfterSet) {
+        await leaving;
+        assert.ok(left, 'the forced reconnect must take n-sub out of green');
+      } else {
+        const window = red.waitForStatus(
+          'n-sub',
+          s => s.fill !== 'green',
+          2000
+        ); // allow-timer: bounded negative window after the set output
+        await assert.rejects(window, /^Error: timed out waiting for status/);
+        assert.equal(left, false, 'no status change before or after the set');
+      }
     });
   }
 
@@ -296,5 +310,119 @@ describe('server-pool', () => {
     ]);
     assert.ok(err);
     assert.deepEqual((await get()).payload, before.payload);
+  });
+
+  // R58: gossip. Two clustered brokers; the client dials only A and learns B from A's INFO.
+  // TLS-upgrade gossip and ignoreClusterUpdates are dropped by decision (PLAN.md, D28): no node
+  // exposes ignoreClusterUpdates and TLS-upgrade gossip is nats.js internal.
+  describe('gossip', () => {
+    let net, cluster;
+    const suffix = `${process.pid}-${Date.now().toString(36)}`;
+    // B advertises a distinct client address, so the test can tell B from A.
+    const advertised = '192.0.2.77:4222';
+    const names = [`nrtest-${suffix}-a`, `nrtest-${suffix}-b`];
+    before(async () => {
+      net = `nrtest-net-${suffix}`;
+      const sweep = () => {
+        for (const c of names)
+          try {
+            execFileSync('docker', ['rm', '-f', '-v', c], { stdio: 'ignore' });
+          } catch {
+            /* gone */
+          }
+        try {
+          execFileSync('docker', ['network', 'rm', net], { stdio: 'ignore' });
+        } catch {
+          /* gone */
+        }
+      };
+      // Remove the containers, then always the network; a missing network is fine, any other error is not.
+      const stop = async () => {
+        const errors = [];
+        const ignoreGone = err => {
+          if (!/No such (container|network)|not found/i.test(err.stderr ?? ''))
+            errors.push(err);
+        };
+        for (const c of names) {
+          try {
+            await run('docker', ['rm', '-f', '-v', c]);
+          } catch (err) {
+            ignoreGone(err);
+          }
+        }
+        // The network can only go once its containers are gone.
+        try {
+          await run('docker', ['network', 'rm', net]);
+        } catch (err) {
+          ignoreGone(err);
+        }
+        if (errors.length) throw errors[0]; // keep the exit sweep registered
+        unregister();
+      };
+      const unregister = register(stop, sweep);
+      cluster = { stop, sweep };
+      await run('docker', ['network', 'create', net]);
+      const start = (name, routes) =>
+        run('docker', [
+          'run',
+          '-d',
+          '--name',
+          name,
+          '--network',
+          net,
+          '--memory',
+          '256m',
+          '-p',
+          '127.0.0.1::4222',
+          IMAGE,
+          '--server_name',
+          name,
+          '--cluster_name',
+          'c',
+          '--cluster',
+          'nats://0.0.0.0:6222',
+          ...routes,
+        ]);
+      await start(names[0], []);
+      await start(names[1], [
+        '--routes',
+        `nats://${names[0]}:6222`,
+        '--client_advertise',
+        advertised,
+      ]);
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const { stdout, stderr } = await run('docker', ['logs', names[0]]);
+        if (/Route connection created/.test(stdout + stderr)) break;
+        if (Date.now() > deadline) throw new Error('cluster did not form');
+        await sleep(100); // allow-timer: poll the route log line until the deadline
+      }
+    });
+    after(() => cluster?.stop());
+
+    test('plaintext gossip: the pool learns broker B, by its advertised address, from broker A', async () => {
+      const { stdout } = await run('docker', ['port', names[0], '4222/tcp']);
+      const port = stdout.trim().split('\n')[0].split(':').pop();
+      const flow = getFlow().map(n =>
+        n.id === 'srv' ? { ...n, server: `nats://127.0.0.1:${port}` } : n
+      );
+      await Promise.all([
+        red.waitForStatus('n-pool', s => s.fill === 'green'),
+        red.deploy(flow),
+      ]);
+      const deadline = Date.now() + 15_000;
+      let servers;
+      for (;;) {
+        const [m] = await Promise.all([
+          red.waitForDebug(d => Array.isArray(d.msg?.servers)),
+          red.inject('i-get'),
+        ]);
+        servers = m.msg.servers;
+        if (servers.some(s => s.gossiped && s.listen === advertised)) break;
+        if (Date.now() > deadline) throw new Error(JSON.stringify(servers));
+        await sleep(200); // allow-timer: the gossip INFO may arrive after the first get
+      }
+      assert.ok(servers.some(s => !s.gossiped && s.listen.includes(port)));
+    });
   });
 });

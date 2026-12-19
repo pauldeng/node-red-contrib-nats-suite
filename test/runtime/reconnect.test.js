@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { connect } = require('@nats-io/transport-node');
 const { jetstreamManager } = require('@nats-io/jetstream');
 const { startNodeRed } = require('../helpers/node-red');
@@ -149,7 +150,20 @@ describe('reconnect', () => {
     assert.ok(Date.now() - t0 < BOUND_MS, `${what} must be bounded`);
   };
   const down = () => docker('docker', ['stop', '-t', '1', nats.name]);
-  const up = () => docker('docker', ['start', nats.name]);
+  // Another process can take the fixed host port while the container is stopped (C8): retry a few times.
+  const up = async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await docker('docker', ['start', nats.name]);
+      } catch (err) {
+        const conflict = /already allocated|address already in use/.test(
+          err.stderr ?? ''
+        );
+        if (!conflict || attempt >= 4) throw err;
+        await sleep(500); // allow-timer: pacing between bounded start retries on a port conflict
+      }
+    }
+  };
 
   // Core publish, the old subscription, and a durable JetStream round trip.
   async function delivers(label) {
