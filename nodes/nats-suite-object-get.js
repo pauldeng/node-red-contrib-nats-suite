@@ -8,7 +8,7 @@ const { openBucket } = require('../lib/bucket');
 const { createWatcher } = require('../lib/watch');
 const { pick } = require('../lib/source');
 
-// eslint-disable-next-line max-lines-per-function -- module wrapper (D17 exempt)
+// eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
 module.exports = function (RED) {
   function NatsObjectGetNode(config) {
     RED.nodes.createNode(this, config);

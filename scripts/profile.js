@@ -44,7 +44,75 @@ const version = name => {
   return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'))).version;
 };
 
-function buildFlow(url) {
+// New in 2.0.0 (not in 1.0.1); only with --new-ops, so the common flow stays the same.
+//   newOps: stream-consumer get-batch / last-for over 1000 stored messages, stream-publisher
+//           increment; 1 warm-up + 9 timed runs each; median ms.
+const newOpsNodes = (srv, inject, done, counter) => {
+  const stream = (id, name, pat, operation, wire, extra) => ({
+    id,
+    type: 'nats-suite-stream-publisher',
+    z: 'tab',
+    ...srv,
+    streamName: name,
+    subjectPattern: pat,
+    operation,
+    createOnInit: true,
+    allowDirect: true,
+    ...extra,
+    wires: [[wire]],
+  });
+  const reader = (id, operation, label) => ({
+    id,
+    type: 'nats-suite-stream-consumer',
+    z: 'tab',
+    ...srv,
+    streamName: 'PROF_B',
+    consumerName: 'profb',
+    operation,
+    batchSize: KV_KEYS,
+    createOnInit: false,
+    wires: [[label]],
+  });
+  const stage = (id, _label, code, wire) => ({
+    id,
+    type: 'function',
+    z: 'tab',
+    outputs: 1,
+    x: 0,
+    y: 0,
+    wires: [[wire]],
+    func: code,
+  });
+  return [
+    stream('spB', 'PROF_B', 'prof.b.>', 'publish', 'cntB', {}),
+    counter('cntB', 'fillB', KV_KEYS),
+    stream('spC', 'PROF_C', 'prof.c.>', 'increment', 'doneIncr', {
+      allowMsgCounter: true,
+      defaultSubject: 'prof.c.x',
+    }),
+    stage(
+      'fillB',
+      'b',
+      `for (let i = 0; i < ${KV_KEYS}; i++) node.send({ subject: 'prof.b.' + (i % 10), payload: 'v' + i });
+return null;`,
+      'spB'
+    ),
+    inject('injFillB', ['fillB']),
+    reader('rdBatch', 'get-batch', 'doneBatch'),
+    reader('rdLast', 'last-for', 'doneLast'),
+    stage('mkBatch', 'b', 'msg.seq = 1; return msg;', 'rdBatch'),
+    stage('mkLast', 'b', "msg.subjects = ['prof.b.>']; return msg;", 'rdLast'),
+    inject('injBatch', ['mkBatch']),
+    inject('injLast', ['mkLast']),
+    done('doneBatch', 'batch', ', count: msg.count'),
+    done('doneLast', 'last', ', count: msg.count'),
+    done('doneIncr', 'incr'),
+    inject('injIncr', ['mkIncr']),
+    stage('mkIncr', 'c', "msg.payload = '1'; return msg;", 'spC'),
+  ];
+};
+
+function buildFlow(url, newOps) {
   const fn = (id, func, wires) => ({
     id,
     type: 'function',
@@ -247,6 +315,7 @@ return null;`,
       wires: [['doneKeys']],
     },
     done('doneKeys', 'keys', ', count: msg.count'),
+    ...(newOps ? newOpsNodes(srv, inject, done, counter) : []),
   ];
 }
 
@@ -258,7 +327,8 @@ async function main() {
   try {
     red = await startNodeRed({ packageDir: path.resolve(__dirname, '..') });
     const pid = red.child.pid;
-    const flow = buildFlow(nats.url);
+    const newOps = process.argv.includes('--new-ops');
+    const flow = buildFlow(nats.url, newOps);
     const time = async fn => {
       const t = performance.now();
       await fn();
@@ -367,6 +437,20 @@ async function main() {
       }),
     };
 
+    if (newOps) {
+      await step('injFillB', 'fillB');
+      const count = p => {
+        if (p.count !== KV_KEYS && p.count !== 10)
+          throw new Error(`count ${p.count}`);
+      };
+      phases.newOps = {
+        messages: KV_KEYS,
+        runs: LIST_RUNS,
+        getBatchMedianMs: await runs('injBatch', 'batch', count),
+        lastForMedianMs: await runs('injLast', 'last', count),
+        incrementMedianMs: await runs('injIncr', 'incr'),
+      };
+    }
     const result = {
       node: process.version,
       natsImage: IMAGE,

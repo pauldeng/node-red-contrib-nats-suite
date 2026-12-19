@@ -5,9 +5,9 @@ const { fromNats } = require('../lib/headers');
 const { attachStatus } = require('../lib/status');
 const { fromMsg } = require('../lib/payload');
 
-// eslint-disable-next-line max-lines-per-function -- module wrapper (D17 exempt)
+// eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
 module.exports = function (RED) {
-  // eslint-disable-next-line max-lines-per-function -- node constructor (D17 exempt)
+  // eslint-disable-next-line max-lines-per-function -- node constructor (exempt from the length limit)
   function NatsSubscribeNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;

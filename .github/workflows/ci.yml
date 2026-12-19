@@ -22,6 +22,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
+      - run: npm run lint:md
+      - run: npm run check:docs
       - run: npm audit --omit=dev
       - name: Verify packed package contents
         run: |

@@ -13,9 +13,9 @@ const { attachStatus, flash } = require('../lib/status');
 const { fromMsg } = require('../lib/payload');
 const { parseDuration } = require('../lib/duration');
 
-// eslint-disable-next-line max-lines-per-function -- module wrapper (D17 exempt)
+// eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
 module.exports = function (RED) {
-  // eslint-disable-next-line max-lines-per-function -- node constructor (D17 exempt)
+  // eslint-disable-next-line max-lines-per-function -- node constructor (exempt from the length limit)
   function NatsStreamConsumerNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -182,7 +182,7 @@ module.exports = function (RED) {
         }
         consumer = await openConsumer();
 
-        // D19/R37: the actual policy of the durable consumer decides, not the
+        // The actual policy of the durable consumer decides, not the
         // configured one (a manual ack on an AckAll consumer acks earlier
         // unfinished messages too).
         const actual = (await consumer.info(true)).config.ack_policy;
@@ -229,7 +229,7 @@ module.exports = function (RED) {
       }
     };
 
-    // D19: a call after the node closed, or a second ack/nak/term, throws with
+    // A call after the node closed, or a second ack/nak/term, throws with
     // a stable code: the calling function node's catch reaches a Catch node.
     const attachAcks = (outMsg, jetMsg) => {
       let settled = false;

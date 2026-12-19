@@ -4,415 +4,101 @@
 [![npm downloads](https://img.shields.io/npm/dm/@pauldeng/node-red-contrib-nats-suite.svg)](https://www.npmjs.com/package/@pauldeng/node-red-contrib-nats-suite)
 [![CI](https://github.com/pauldeng/node-red-contrib-nats-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/pauldeng/node-red-contrib-nats-suite/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Node-RED](https://img.shields.io/badge/Node--RED-5.x-red)](https://nodered.org/)
-[![Node.js Version](https://img.shields.io/node/v/@pauldeng/node-red-contrib-nats-suite.svg)](https://nodejs.org/)
 
-A comprehensive Node-RED module for NATS (NATS Messaging System) with support for all major NATS features. This is a **generic NATS implementation** that works with any NATS server - not bound to a specific platform.
+Node-RED nodes for [NATS](https://nats.io). The nodes work with any NATS server.
+They cover core NATS, JetStream, the key-value store, the object store, and the
+Service API.
 
-## Status & Versioning
+## Install
 
-- **Current version**: `1.0.0`
-- **Stability**: APIs and node options may still change between minor versions.
-- **Requires**: Node-RED `>= 5.0.0`, Node.js `>= 22.13.0`, NATS Server `>= 2.14` (JetStream enabled for JetStream/KV/Object Store features).
-- Automated tests are in `test/` (`npm test` starts a pinned NATS in Docker and Node-RED as a child process; `npm run test:ui` runs the editor specs).
+In the Node-RED editor, open **Menu → Manage palette → Install**. Search for
+`@pauldeng/node-red-contrib-nats-suite`. Click **Install**.
 
-## Features
-
-### Core NATS (Basic NATS Core Functionality)
-
-- **Publish/Subscribe**: Full support for NATS Pub/Sub messaging
-- **Request/Reply**: NATS Request/Reply pattern for synchronous communication
-- **Queue Groups**: Load balancing with Queue Groups
-- **Headers**: Support for NATS Headers
-- **Wildcards**: Subject wildcards (*, >)
-- **TLS**: Encrypted connections
-- **Authentication**: Token, Username/Password, JWT or NKey
-- **Reconnect**: Automatic reconnection on connection loss
-- **Clustering**: Support for NATS clustering
-
-### JetStream (JetStream Functionality)
-
-- **Streams**: JetStream Stream management with auto-creation
-- **Publishers**: Publishes messages to streams
-- **Consumers**: Pull consumers with various delivery/deliver-policy modes
-- **Retention Policies**: Limits, Interest, Work Queue
-- **Replay**: Message replay functionality
-- **Deduplication**: Automatic deduplication
-
-### KV Store (NATS KV Functionality - uses JetStream)
-
-- **Bucket Management**: Create and configure KV buckets
-- **Get/Put**: Read and write values
-- **Watch**: Monitor changes
-- **History**: Access to revision history with configurable limit
-- **TTL**: Time To Live support
-- **Compression**: Value compression
-- **Key Source**: Use `msg.topic` as key source
-
-## Installation
-
-In the Node-RED editor, open **Menu → Manage palette → Install**, search for
-`@pauldeng/node-red-contrib-nats-suite`, and install it.
-
-From the command line, install it in your Node-RED user directory and restart Node-RED:
+Or install it from the command line, then restart Node-RED:
 
 ```bash
 cd ~/.node-red
 npm install @pauldeng/node-red-contrib-nats-suite
 ```
 
-This is a new package, not an npm update of the unscoped `node-red-contrib-nats-suite`.
+This is a new package. It is not an update of the unscoped
+`node-red-contrib-nats-suite`.
 
-## Node Overview
+Upgrading from 1.x? Read [docs/MIGRATION.md](docs/MIGRATION.md).
 
-### Configuration & Management
+## Quick start
 
-| Node                       | Description                                                                   | Category   |
-| -------------------------- | ----------------------------------------------------------------------------- | ---------- |
-| **nats-suite-server**      | NATS Server connection configuration (for all other nodes)                    | Config     |
-| **nats-suite-server-pool** | Get/set the shared connection's known server pool (`getServers`/`setServers`) | Management |
-
-### Core NATS
-
-| Node                     | Function                                                                | Input                                                                | Output                                                                      |
-| ------------------------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| **nats-suite-publish**   | Publishes messages to subjects + Request/Reply / Request-Many + Headers | `msg.payload`, `msg.topic`, `msg.headers`, `msg._reply` (reply mode) | `msg.payload` (request / requestMany)                                       |
-| **nats-suite-subscribe** | Subscribes to messages from subjects                                    | -                                                                    | `msg.payload`, `msg.topic`, `msg.headers`, `msg._reply` (for request-reply) |
-
-### JetStream
-
-| Node                            | Function                                                                                                                                     | Input                                                       | Output                                           |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------ |
-| **nats-suite-stream-publisher** | Publishes to JetStream streams + Stream management (create/update/delete/purge/list/info)                                                    | `msg.payload`, Stream name, `msg.operation`, `msg.subjects` | -                                                |
-| **nats-suite-stream-consumer**  | Consumes from JetStream streams + Consumer management (create/info/delete/list/pause/resume/monitor) + Stream management (info/delete/purge) | `msg.operation`, `msg.consumer`                             | `msg.payload` (Stream messages or Consumer info) |
-
-### KV Store (Key-Value)
-
-| Node                  | Function                                                                                    | Input                                                                        | Output                           |
-| --------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------- |
-| **nats-suite-kv-get** | Reads values from KV Store + List keys + Watch                                              | Key, `msg.operation` (get/keys/watch)                                        | `msg.payload` (Value/Keys array) |
-| **nats-suite-kv-put** | Writes values to KV Store + Delete/Purge keys + Bucket management (create/info/delete/list) | Key, `msg.payload` (Value), `msg.operation` (put/create/update/delete/purge) | Status                           |
-
----
-
-## Quick Reference
-
-### Core NATS Workflow
-
-```
-[Inject] → [nats-suite-publish] → NATS Server → [nats-suite-subscribe] → [Debug]
-```
-
-### Request/Reply Pattern
-
-**Option 1: Using Request Mode (Recommended)**
-
-```
-[Inject] → [nats-suite-publish (mode: request)] → NATS Server
-                                                         ↓
-                                    [nats-suite-subscribe] → [Function] → [nats-suite-publish (mode: reply)]
-                                                         ↓
-                                    [nats-suite-publish output] → [Debug]
-```
-
-- Request node automatically creates an inbox subject
-- Reply node uses `msg._reply` (automatically set by subscribe node)
-- Response appears at request node output
-
-**Option 2: Manual Pub/Sub Pattern**
-
-```
-[Inject] → [nats-suite-publish] → NATS Server → [nats-suite-subscribe] → [Function] → [nats-suite-publish]
-```
-
-Note: Include `replyTo` subject in your payload for manual request/reply patterns.
-
-### JetStream Workflow
-
-```
-[Inject] → [nats-suite-stream-publisher] → JetStream → [nats-suite-stream-consumer] → [Debug]
-```
-
-### KV Store Workflow
-
-```
-[Inject] → [nats-suite-kv-put] → KV Store
-[Inject] → [nats-suite-kv-get] → KV Store → [Debug]
-```
-
-## Usage Examples
-
-### 1. Publish/Subscribe
-
-```
-[Inject] → [nats-suite-publish] → [nats-suite-subscribe] → [Debug]
-```
-
-- Configure `nats-suite-server` with your NATS server URL
-- `nats-suite-publish`: Subject `my.topic`, `msg.payload` = message
-- `nats-suite-subscribe`: Subject `my.topic`
-
-### 2. Request/Reply Pattern
-
-**Using Request Mode:**
-
-```
-[Inject] → [nats-suite-publish (mode: request, subject: "my.service")]
-                                 ↓
-                    NATS Server (auto-creates inbox)
-                                 ↓
-        [nats-suite-subscribe (subject: "my.service")] → [Function Handler]
-                                 ↓
-        [nats-suite-publish (mode: reply)] → NATS Server
-                                 ↓
-        [nats-suite-publish output] → [Debug]
-```
-
-- Request node: Mode = "request", Subject = "my.service"
-- Subscribe node: Subject = "my.service" (must match)
-- Function handler: Receives `msg._reply` (automatically set by subscribe node)
-- Reply node: Mode = "reply", automatically uses `msg._reply` as subject
-- Response appears at request node output with `msg.payload` and `msg.requestTime`
-
-**Note:** For advanced service patterns, you can build custom service handlers using the Request/Reply pattern shown above.
-
-### 3. JetStream Streams
-
-```
-[Inject] → [nats-suite-stream-publisher] → [nats-suite-stream-consumer] → [Debug]
-```
-
-- Stream is automatically created
-- Messages are persistently stored
-
-### 4. KV Store
-
-```
-[Inject] → [nats-suite-kv-put] (Key: "mykey", Value: msg.payload)
-[Inject] → [nats-suite-kv-get] (Key: "mykey") → [Debug]
-```
-
-- Bucket is automatically created
-- Values are persistently stored
-
-## NATS Server Setup
-
-nats-suite does not start a NATS server. Run your own `nats-server`. See [installation](https://docs.nats.io/running-a-nats-service/introduction/installation).
+The package does not start a NATS server. Start your own:
 
 ```bash
 docker run -p 4222:4222 nats:2.15.4 -js
-# or
-nats-server -js
 ```
 
-## Requirements
+Then:
 
-- Node-RED >= 5.0.0
-- Node.js >= 22.13.0
-- NATS Server (local or remote)
+1. Drag a **nats subscribe** node and a **nats publish** node onto a flow.
+2. Open one node. Click the pencil next to **Server**. Enter `nats://localhost:4222`. Click **Add**.
+3. Set the same **Subject** on both nodes, for example `hello`.
+4. Wire an **inject** node to **nats publish**. Wire **nats subscribe** to a **debug** node.
+5. Deploy. Click the inject button.
 
----
+Import the flows in [examples/](examples/) for more.
 
-## Advanced Features
+## Nodes
 
-### Core NATS Extensions
+Each node has a help tab in the editor. The help holds all options.
 
-#### **Message Headers**
+| Node                          | Use                                                       |
+| ----------------------------- | --------------------------------------------------------- |
+| `nats-suite-server`           | Connection settings (config node). All other nodes use it |
+| `nats-suite-server-pool`      | Read or replace the server list of a connection           |
+| `nats-suite-publish`          | Publish, request and reply, request many                  |
+| `nats-suite-subscribe`        | Subscribe to a subject, with queue groups                 |
+| `nats-suite-stream-publisher` | Publish to a JetStream stream and manage streams          |
+| `nats-suite-stream-consumer`  | Pull from a consumer and manage consumers                 |
+| `nats-suite-kv-get`           | Read, list and watch key-value data                       |
+| `nats-suite-kv-put`           | Write and delete key-value data, manage buckets           |
+| `nats-suite-object-get`       | Read, list and watch objects                              |
+| `nats-suite-object-put`       | Upload, delete and link objects, manage buckets           |
+| `nats-suite-service`          | Run a service, discover services, check health            |
 
-- Static headers in node configuration (JSON)
-- Dynamic headers via `msg.headers`
-- Automatic merging of static + dynamic headers
-- Debugging support
+New in 2.0.0: message counters, consumer reset, batch get, and more. See
+[docs/FEATURES.md](docs/FEATURES.md).
 
-### JetStream Extensions
+## Supported versions
 
-#### **Stream Subject Update**
+| Part        | Version                                                |
+| ----------- | ------------------------------------------------------ |
+| Node.js     | 24 or later (tested on 24 and 26)                      |
+| Node-RED    | 5.0 or later                                           |
+| nats-server | 2.14 or later (tested on 2.14.11 and 2.15.4)           |
+| JetStream   | Enable it for stream, key-value and object-store nodes |
 
-- New operation `update-subjects` for Stream Publisher
-- Updates only subjects without changing other stream config
-- Input via `msg.subjects` (comma-separated)
+Some features need a newer server. Each help text names the version.
 
-#### **Consumer Pause/Resume**
+## Security
 
-- New operations `pause` and `resume` for Stream Consumer
-- Temporarily stops/starts message fetching
-- Local state management
-- Status display in Node-RED
+- Give each Node-RED connection a NATS user with only the permissions it needs.
+- Put credentials in the credential fields. The server node rejects a URL with
+  user info (`nats://user:pass@host`).
+- Use TLS on any network you do not trust. Keep **Verify Server Certificate** on.
 
-#### **Consumer Monitoring**
+Read [SECURITY.md](SECURITY.md) for the full list and how to report a problem.
 
-- New operation `monitor` for detailed consumer stats
-- Metrics: pending, delivered, ack_pending, redelivered, waiting
-- Delivery rate calculation (messages/second)
-- Pause status display
+## References
 
-### KV Store Extensions
+- [NATS concepts](https://docs.nats.io/nats-concepts/overview)
+- [NATS authentication and authorization](https://docs.nats.io/running-a-nats-service/configuration/securing_nats/auth_intro)
+- [nats.js documentation](https://github.com/nats-io/nats.js)
+- [nats-server releases](https://github.com/nats-io/nats-server/releases)
+- [Node-RED documentation](https://nodered.org/docs/)
 
-#### **KV Delete Operations** _(already available, documented)_
+## Help
 
-- `delete` - Soft delete (marked as deleted)
-- `purge` - Hard delete (removes all revisions)
-
-#### **KV Keys List** _(already available, documented)_
-
-- New operation `keys` in KV Get node
-- Lists all keys of a bucket
-- Output: Array with all keys + count
-
----
-
-## NATS Feature Coverage
-
-This section provides a comprehensive overview of NATS features and their implementation status in `@pauldeng/node-red-contrib-nats-suite`.
-
-### Feature Matrix
-
-#### Core NATS Features
-
-| Feature                | Status             | Node                                         | Notes                                                                                                                             |
-| ---------------------- | ------------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Publish/Subscribe      | ✅ Complete        | `nats-suite-publish`, `nats-suite-subscribe` | Full pub/sub messaging                                                                                                            |
-| Request/Reply          | ✅ Complete        | `nats-suite-publish` (mode: request/reply)   | Synchronous communication                                                                                                         |
-| Queue Groups           | ✅ Complete        | `nats-suite-subscribe`                       | Load balancing across subscribers                                                                                                 |
-| Headers                | ✅ Complete        | `nats-suite-publish`, `nats-suite-subscribe` | Static + dynamic headers; inbound header serialization                                                                            |
-| Wildcards (*, >)       | ✅ Complete        | `nats-suite-subscribe`                       | Subject pattern matching                                                                                                          |
-| TLS/SSL                | ✅ Complete        | `nats-suite-server`                          | Encrypted connections                                                                                                             |
-| Token Auth             | ✅ Complete        | `nats-suite-server`                          | Token-based authentication                                                                                                        |
-| User/Password Auth     | ✅ Complete        | `nats-suite-server`                          | Basic authentication                                                                                                              |
-| JWT Auth               | ✅ Complete        | `nats-suite-server`                          | JWT-based authentication                                                                                                          |
-| NKey Auth              | ✅ Complete        | `nats-suite-server`                          | NKey-based authentication                                                                                                         |
-| Auto Reconnect         | ✅ Complete        | `nats-suite-server`                          | Automatic reconnection handling                                                                                                   |
-| Clustering             | ✅ Complete        | `nats-suite-server`                          | Multi-server connections                                                                                                          |
-| Message Tracing        | 🔄 Partial         | `nats-suite-server`                          | One connection-level switch; covers `nats-suite-publish` and `nats-suite-stream-publisher` today, not yet KV/Object Store/Service |
-| Dynamic Server Pool    | ✅ Complete        | `nats-suite-server-pool`                     | Get/set the client's known server list; `reconnectAfterSet` forces an explicit reconnect onto the new pool                        |
-| Scatter-Gather Request | ✅ Complete        | `nats-suite-publish`                         | `requestMany` mode; `timer`/`count`/`stall`/`sentinel` strategies, collects all replies into one output message                   |
-| Subject Mapping        | ❌ Not Implemented | -                                            | Server-side subject transforms                                                                                                    |
-| Weighted Mapping       | ❌ Not Implemented | -                                            | Canary testing / A-B routing                                                                                                      |
-
-#### JetStream Features
-
-| Feature                         | Status      | Node                                                         | Notes                                                                                                                                                                                                                                                                 |
-| ------------------------------- | ----------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stream Create                   | ✅ Complete | `nats-suite-stream-publisher`                                | Auto-creation supported                                                                                                                                                                                                                                               |
-| Stream Update                   | ✅ Complete | `nats-suite-stream-publisher`                                | Update stream configuration                                                                                                                                                                                                                                           |
-| Stream Delete                   | ✅ Complete | `nats-suite-stream-publisher`                                | Delete streams                                                                                                                                                                                                                                                        |
-| Stream Purge                    | ✅ Complete | `nats-suite-stream-publisher`                                | Purge all messages                                                                                                                                                                                                                                                    |
-| Stream Info                     | ✅ Complete | `nats-suite-stream-publisher`                                | Get stream details                                                                                                                                                                                                                                                    |
-| Stream List                     | ✅ Complete | `nats-suite-stream-publisher`                                | List all streams                                                                                                                                                                                                                                                      |
-| Update Subjects                 | ✅ Complete | `nats-suite-stream-publisher`                                | Update subjects only                                                                                                                                                                                                                                                  |
-| Publish to Stream               | ✅ Complete | `nats-suite-stream-publisher`                                | Persistent message publishing                                                                                                                                                                                                                                         |
-| Pull Consumer                   | ✅ Complete | `nats-suite-stream-consumer`                                 | On-demand message fetching - the only delivery mode this suite implements (a decorative "push" option existed early on but never did real push delivery; removed)                                                                                                     |
-| Consumer Create                 | ✅ Complete | `nats-suite-stream-consumer`                                 | Create new consumers                                                                                                                                                                                                                                                  |
-| Consumer Delete                 | ✅ Complete | `nats-suite-stream-consumer`                                 | Delete consumers                                                                                                                                                                                                                                                      |
-| Consumer Info                   | ✅ Complete | `nats-suite-stream-consumer`                                 | Get consumer details                                                                                                                                                                                                                                                  |
-| Consumer List                   | ✅ Complete | `nats-suite-stream-consumer`                                 | List all consumers                                                                                                                                                                                                                                                    |
-| Consumer Pause/Resume           | ✅ Complete | `nats-suite-stream-consumer`                                 | Pause/resume message fetching                                                                                                                                                                                                                                         |
-| Consumer Monitor                | ✅ Complete | `nats-suite-stream-consumer`                                 | Detailed stats & metrics                                                                                                                                                                                                                                              |
-| Retention: Limits               | ✅ Complete | `nats-suite-stream-publisher`                                | Size/count/age limits                                                                                                                                                                                                                                                 |
-| Retention: Interest             | ✅ Complete | `nats-suite-stream-publisher`                                | Consumer interest-based                                                                                                                                                                                                                                               |
-| Retention: WorkQueue            | ✅ Complete | `nats-suite-stream-publisher`                                | Work queue semantics                                                                                                                                                                                                                                                  |
-| Message Replay                  | ✅ Complete | `nats-suite-stream-consumer`                                 | Replay from sequence/time                                                                                                                                                                                                                                             |
-| Direct Message Get              | ✅ Complete | `nats-suite-stream-publisher` / `nats-suite-stream-consumer` | `allow_direct` is wired on stream create/update; `nats-suite-stream-consumer`'s `get-message` operation reads by sequence or last-by-subject via the faster `jsm.direct.getMessage()` (when enabled) or the always-available manager-level `jsm.streams.getMessage()` |
-| Deduplication                   | ✅ Complete | `nats-suite-stream-publisher`                                | Via message ID                                                                                                                                                                                                                                                        |
-| Message Scheduling              | ✅ Complete | `nats-suite-stream-publisher`                                | Editor fields for one-time (ISO date) and recurring (cron) delayed delivery on the supported nats-server ≥2.14 floor; `every`/`predefined`/`rollup`/`source` reachable via `msg.schedule` passthrough, which always overrides the editor fields                       |
-| Stream Mirrors                  | 🔄 Partial  | `nats-suite-stream-publisher`                                | No dedicated editor fields yet; reachable today via a native `msg.payload` config override on create/update                                                                                                                                                           |
-| Stream Sources                  | 🔄 Partial  | `nats-suite-stream-publisher`                                | Same as Mirrors - no editor UI, works via raw `msg.payload`                                                                                                                                                                                                           |
-| Stream Republish                | 🔄 Partial  | `nats-suite-stream-publisher`                                | Same as Mirrors - no editor UI, works via raw `msg.payload`                                                                                                                                                                                                           |
-| Subject Transforms              | 🔄 Partial  | `nats-suite-stream-publisher`                                | Same as Mirrors - no editor UI, works via raw `msg.payload`                                                                                                                                                                                                           |
-| Atomic Batch Publish            | ✅ Complete | `nats-suite-stream-publisher`                                | `operation: batch-publish`, one `msg.batch` array staged atomically via `startBatch()`/`add()`/`commit()`; requires the stream's `allowAtomic` flag                                                                                                                   |
-| Consumer Filter Subject         | 🔄 Partial  | `nats-suite-stream-consumer`                                 | Basic filtering available                                                                                                                                                                                                                                             |
-| Optimistic Concurrency          | ✅ Complete | `nats-suite-stream-publisher`                                | Editor fields for expected last-msg-ID/last-sequence; other `StreamExpectations` fields stay `msg.options.expect`-passthrough-only                                                                                                                                    |
-| Persist Mode                    | ✅ Complete | `nats-suite-stream-publisher`                                | `default`/`async` write-durability mode, fixed at stream creation - the server rejects any attempt to change it later                                                                                                                                                 |
-| Priority Groups & Pull Overflow | ✅ Complete | `nats-suite-stream-consumer`                                 | Editor fields for `priority_groups`/`priority_policy`/`priority_timeout` (consumer create) and `group`/`min_pending`/`min_ack_pending`/`priority` (per-fetch defaults)                                                                                                |
-| Pedantic Consumer Creation      | ✅ Complete | `nats-suite-stream-consumer`                                 | Server-side strict validation at consumer creation time                                                                                                                                                                                                               |
-
-#### KV Store Features
-
-| Feature                | Status      | Node                | Notes                                                                                              |
-| ---------------------- | ----------- | ------------------- | -------------------------------------------------------------------------------------------------- |
-| Bucket Create          | ✅ Complete | `nats-suite-kv-put` | Auto-creation supported                                                                            |
-| Bucket Delete          | ✅ Complete | `nats-suite-kv-put` | Delete buckets                                                                                     |
-| Bucket Info            | ✅ Complete | `nats-suite-kv-put` | Get bucket details                                                                                 |
-| Bucket List            | ✅ Complete | `nats-suite-kv-put` | List all buckets                                                                                   |
-| Get Value              | ✅ Complete | `nats-suite-kv-get` | Read key values                                                                                    |
-| Put Value              | ✅ Complete | `nats-suite-kv-put` | Write key values                                                                                   |
-| Create (if not exists) | ✅ Complete | `nats-suite-kv-put` | Conditional create                                                                                 |
-| Update (if exists)     | ✅ Complete | `nats-suite-kv-put` | Conditional update                                                                                 |
-| Delete Key             | ✅ Complete | `nats-suite-kv-put` | Soft delete (tombstone)                                                                            |
-| Purge Key              | ✅ Complete | `nats-suite-kv-put` | Hard delete (all revisions)                                                                        |
-| List Keys              | ✅ Complete | `nats-suite-kv-get` | List all keys in bucket                                                                            |
-| Watch                  | ✅ Complete | `nats-suite-kv-get` | Monitor key changes                                                                                |
-| TTL                    | ✅ Complete | `nats-suite-kv-put` | Time-to-live for entries                                                                           |
-| Compression            | ✅ Complete | `nats-suite-kv-put` | Value compression                                                                                  |
-| Key History            | ✅ Complete | `nats-suite-kv-get` | Access revision history with configurable limit                                                    |
-| CAS (Compare-And-Swap) | ✅ Complete | `nats-suite-kv-put` | `update` operation is revision-checked (`kv.update(key, value, revision)`)                         |
-| Marker TTL             | ✅ Complete | `nats-suite-kv-put` | Per-call marker TTL on `create` (Go duration string), gated by a bucket-level enable flag          |
-| Advanced Watch Options | ✅ Complete | `nats-suite-kv-get` | `headers_only`, `include` (last value/history/updates-only), `resumeFromRevision`, multi-key watch |
-
-#### Object Store Features
-
-| Feature         | Status      | Node                    | Notes                                                                                        |
-| --------------- | ----------- | ----------------------- | -------------------------------------------------------------------------------------------- |
-| Bucket Create   | ✅ Complete | `nats-suite-object-put` | Configurable storage, limits, replicas, and compression                                      |
-| Bucket Delete   | ✅ Complete | `nats-suite-object-put` | Delete buckets                                                                               |
-| Bucket Info     | ✅ Complete | `nats-suite-object-put` | Get bucket details                                                                           |
-| Bucket List     | ✅ Complete | `nats-suite-object-put` | List all buckets                                                                             |
-| Put Object      | ✅ Complete | `nats-suite-object-put` | Upload messages, buffers, or files                                                           |
-| Get Object      | ✅ Complete | `nats-suite-object-get` | Download object data                                                                         |
-| Delete Object   | ✅ Complete | `nats-suite-object-put` | Delete objects                                                                               |
-| List Objects    | ✅ Complete | `nats-suite-object-get` | List bucket contents                                                                         |
-| Object Metadata | ✅ Complete | `nats-suite-object-put` | Content type and NATS headers                                                                |
-| Watch           | ✅ Complete | `nats-suite-object-get` | Monitor object changes (`operation: watch`), with `watchIgnoreDeletes`/`watchIncludeHistory` |
-| Object Links    | ✅ Complete | `nats-suite-object-put` | `operation: link` with `targetName` (same-store)                                             |
-| Bucket Links    | ✅ Complete | `nats-suite-object-put` | `operation: link` with `targetBucket` (cross-store)                                          |
-| Seal Bucket     | ✅ Complete | `nats-suite-object-put` | `operation: seal` - irreversible, rejects further writes                                     |
-
-#### Services API Features
-
-| Feature            | Status      | Node                 | Notes                                                                                              |
-| ------------------ | ----------- | -------------------- | -------------------------------------------------------------------------------------------------- |
-| Create Service     | ✅ Complete | `nats-suite-service` | Register a named service                                                                           |
-| Add Endpoint       | ✅ Complete | `nats-suite-service` | Configurable endpoint subject                                                                      |
-| Start/Stop Service | ✅ Complete | `nats-suite-service` | Runtime lifecycle operations                                                                       |
-| Service Discovery  | ✅ Complete | `nats-suite-service` | Ping/Info operations                                                                               |
-| Service Stats      | ✅ Complete | `nats-suite-service` | Metrics collection                                                                                 |
-| Health Monitoring  | ✅ Complete | `nats-suite-service` | Connection health checks                                                                           |
-| NATS Stats         | ✅ Complete | `nats-suite-service` | Server/JetStream stats                                                                             |
-| Service Groups     | ✅ Complete | `nats-suite-service` | `groupSubject`/`groupQueue` namespace endpoints under a subject prefix via `addGroup()`            |
-| Reset Stats        | ✅ Complete | `nats-suite-service` | `operation: reset` zeroes both the library's real per-endpoint stats and the node's local counters |
-
-### Coverage Summary
-
-| Category         | Implemented | In Development | Not Implemented | Coverage |
-| ---------------- | ----------- | -------------- | --------------- | -------- |
-| **Core NATS**    | 14          | 1              | 2               | 82%      |
-| **JetStream**    | 24          | 5              | 0               | 83%      |
-| **KV Store**     | 18          | 0              | 0               | 100%     |
-| **Object Store** | 13          | 0              | 0               | 100%     |
-| **Services API** | 9           | 0              | 0               | 100%     |
-
-### Legend
-
-| Symbol | Meaning                                  |
-| ------ | ---------------------------------------- |
-| ✅     | Complete - Available in production nodes |
-| 🔄     | Partial - Basic functionality available  |
-| ❌     | Not Implemented - Not yet available      |
-
-### Out of scope
-
-Stream mirrors, sources, republish, and subject transforms have no dedicated editor fields; they remain reachable via a raw `msg.payload` override on stream create/update.
-
----
+- Report a bug: [GitHub issues](https://github.com/pauldeng/node-red-contrib-nats-suite/issues).
+- Ask the NATS community: [nats.io/community](https://nats.io/community/).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
-
-Maintained by [Paul Deng](https://github.com/pauldeng) at
-[github.com/pauldeng/node-red-contrib-nats-suite](https://github.com/pauldeng/node-red-contrib-nats-suite).
-Originally created by blanpa.
-
-## Support
-
-Open an issue at [github.com/pauldeng/node-red-contrib-nats-suite/issues](https://github.com/pauldeng/node-red-contrib-nats-suite/issues).
+MIT. See [LICENSE](LICENSE). Maintained by [Paul Deng](https://github.com/pauldeng).
+Created by blanpa.

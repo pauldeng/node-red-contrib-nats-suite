@@ -459,7 +459,7 @@ The other operations send the result in `msg.payload`.
 
 ### Details
 
-**Consume.** A message to the node pulls up to Batch size messages, and waits at most Max wait (at least 1000 ms). The `msg.options.max_messages` value is at most 10000, `msg.options.expires` at most 60000 ms. **Create consumer if missing** creates a durable consumer at start with the settings on the Advanced tab; with it off, the consumer must exist.
+**Consume.** A message to the node pulls up to Batch size messages, and waits at most Max wait (1000 ms when empty). The `msg.options.max_messages` value is at most 10000, `msg.options.expires` at most 60000 ms. **Create consumer if missing** creates a durable consumer at start with the settings on the Advanced tab; with it off, the consumer must exist.
 
 **Acknowledgment.** The Ack policy is the delivery guarantee.
 

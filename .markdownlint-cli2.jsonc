@@ -1,0 +1,20 @@
+// Markdown lint for the tracked Markdown files (npm run lint:md). PLAN.md is local and untracked.
+{
+  "gitignore": true,
+  "globs": ["**/*.md"],
+  "ignores": [
+    "node_modules/**",
+    "PLAN.md",
+    "coverage/**",
+    "results/**",
+    "test-results/**",
+    ".ui-review/**",
+  ],
+  "config": {
+    "default": true,
+    // Prettier owns line wrapping.
+    "MD013": false,
+    // CHANGELOG repeats "Added", "Changed", ... under each version.
+    "MD024": { "siblings_only": true },
+  },
+}

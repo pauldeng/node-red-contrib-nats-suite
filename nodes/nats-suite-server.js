@@ -12,9 +12,9 @@ const PAINT = {
   disconnected: ['red', 'ring'],
 };
 
-// eslint-disable-next-line max-lines-per-function -- module wrapper (D17 exempt)
+// eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
 module.exports = function (RED) {
-  // eslint-disable-next-line max-lines-per-function -- node constructor (D17 exempt)
+  // eslint-disable-next-line max-lines-per-function -- node constructor (exempt from the length limit)
   function NatsServerNode(n) {
     RED.nodes.createNode(this, n);
     this.server = n.server;
@@ -34,7 +34,7 @@ module.exports = function (RED) {
     this.tlsCertFile = n.tlsCertFile || '';
     this.tlsKeyFile = n.tlsKeyFile || '';
 
-    // Message tracing (NATS-3.4-GAP-PLAN.md Step 2): one connection-level
+    // Message tracing: one connection-level
     // switch, not a per-message option. The editor requires traceDestination
     // once enableTracing is checked, so "on but empty" can't be saved.
     this.enableTracing = !!n.enableTracing;

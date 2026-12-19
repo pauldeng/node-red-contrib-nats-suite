@@ -284,6 +284,7 @@ msg.respondError('Error message', 'ERROR_CODE');
 
 ### Service Mode options
 
+- **Queue group:** instances of the service with the same queue group share the requests. **Start on deploy** (autoStart) starts the service when the flow deploys.
 - **Subject:** defaults to `service.endpoint`, or to the endpoint alone when a group is set. `$SRV` is reserved.
 - **Group:** adds the endpoint under this subject group; the final subject is `group.subject`.
 - **Group queue:** defaults to the group's parent queue.

@@ -264,11 +264,21 @@ A URL with user info (`user:pass@host` or `token@host`) is rejected: the URL is 
 
 ### TLS/SSL
 
-Enable TLS for encrypted connections. For mutual TLS (mTLS), provide client certificate and key.
+Turn TLS off for a plain connection. Turn it on for an encrypted connection.
+
+- **Public certificate:** leave the CA file empty. The node uses the system trust store.
+- **Self-signed certificate:** set the CA file to your CA.
+- **Mutual TLS (mTLS):** set the client certificate file and the key file.
+
+Keep **Verify Server Certificate** on. If a TLS file cannot be read, the node does not connect. It shows "TLS file error" and logs the reason.
 
 ### Reconnection
 
-Retries indefinitely using the native NATS reconnect loop and the configured reconnect wait.
+The node tries to reconnect without end. It uses the NATS client reconnect loop and the configured reconnect wait.
+
+### Keep-alive
+
+**Ping interval** and **Max ping out** detect a dead connection: the client pings the server, and closes the connection after Max ping out unanswered pings. **Timeout** is the connect timeout.
 
 ### Debug logging
 

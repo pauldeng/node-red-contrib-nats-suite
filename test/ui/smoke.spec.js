@@ -18,6 +18,9 @@ test('@smoke import example 01, edit, deploy, inject, read Debug', async ({
       'utf8'
     )
     .replaceAll('nats://localhost:4222', nats.url);
+  // Start from an empty workspace: an earlier test in this worker may hold
+  // the same node ids, and Node-RED then asks before importing.
+  await nr.deploy([]);
   await E.gotoEditor(page, nr);
 
   // Import dialog (Ctrl+I): paste, Import.
