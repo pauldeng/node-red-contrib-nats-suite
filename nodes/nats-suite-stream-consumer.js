@@ -495,10 +495,25 @@ module.exports = function (RED) {
     // Status listener for connection changes (status painting only; the
     // consumer is established once at node start and its handle stays valid
     // across native reconnects, so there is nothing to tear down or rebuild
-    // here). disconnected/connecting use the default paint; 'connected'
-    // shows the consumer name instead of the generic text.
+    // here). 'connected' shows the consumer name instead of the generic text.
+    // While the durable consumer is rejected, every connection event keeps the
+    // red mismatch status instead of painting over it.
+    const paint = fallback => () =>
+      rejected
+        ? node.status({
+            fill: 'red',
+            shape: 'ring',
+            text: 'ack policy mismatch',
+          })
+        : fallback();
     const detachStatus = attachStatus(node, this.serverConfig, {
-      connected: () => setGreenStatus(`${config.consumerName} (ready)`),
+      connected: paint(() => setGreenStatus(`${config.consumerName} (ready)`)),
+      disconnected: paint(() =>
+        node.status({ fill: 'red', shape: 'ring', text: 'disconnected' })
+      ),
+      connecting: paint(() =>
+        node.status({ fill: 'yellow', shape: 'ring', text: 'connecting' })
+      ),
     });
 
     // Stream Management Operations
