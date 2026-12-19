@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -29,11 +29,8 @@ jobs:
       - run: npm audit --omit=dev
       - run: npm run lint
       - run: npm run format:check
-      - name: Run tests against Docker stack
-        run: |
-          export NODERED_UID="$(id -u)"
-          export NODERED_GID="$(id -g)"
-          npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ci
       - name: Verify packed package contents
         run: |
           npm pack --dry-run --ignore-scripts --json > /tmp/package-manifest.json

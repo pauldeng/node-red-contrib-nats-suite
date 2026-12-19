@@ -11,7 +11,10 @@ module.exports = defineConfig({
   workers: 1,
   retries: 0,
   forbidOnly: !!process.env.CI,
-  reporter: [['list'], ['junit', { outputFile: 'results/playwright.xml' }]],
+  reporter: [
+    ['list'],
+    ['junit', { outputFile: process.env.PW_JUNIT || 'results/playwright.xml' }],
+  ],
   use: {
     browserName: 'chromium',
     headless: true,
