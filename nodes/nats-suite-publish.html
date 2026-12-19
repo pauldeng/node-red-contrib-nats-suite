@@ -377,7 +377,7 @@
 
         <div class="nats-checkbox-row" id="topic-override-row">
           <input type="checkbox" id="node-input-enableTopicOverride">
-          <label for="node-input-enableTopicOverride"><i class="fa fa-exchange"></i>Allow msg.topic to override subject</label>
+          <label for="node-input-enableTopicOverride"><i class="fa fa-exchange"></i>Allow msg.topic to set the subject</label>
         </div>
 
         <div class="nats-form-row">
@@ -500,7 +500,7 @@
   ### Inputs
 
   : payload (any) : The data to publish. Format depends on the selected data format.
-  : topic (string, optional) : Override the configured NATS subject (only if "Allow msg.topic to override subject" is enabled in publish/request modes).
+  : topic (string, optional) : Override the configured NATS subject (only if "Allow msg.topic to set the subject" is enabled in publish/request modes).
   : headers (object, optional) : Dynamic NATS headers to include with the message.
   : _reply / _unsreply (string, optional) : Reply-to subject used when mode is set to "Reply".
 

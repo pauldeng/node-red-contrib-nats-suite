@@ -43,8 +43,14 @@ module.exports = function (RED) {
     let closing = false;
     let lastStatusText = '';
 
+    // True while the durable consumer is rejected (ack policy mismatch): the
+    // red status stays until a retry passes the check.
+    let rejected = false;
+
     const setGreenStatus = (text, shape = 'dot') => {
-      if (node.serverConfig.connectionStatus !== 'connected') return false;
+      if (rejected || node.serverConfig.connectionStatus !== 'connected') {
+        return false;
+      }
       node.status({ fill: 'green', shape, text });
       return true;
     };
@@ -52,6 +58,7 @@ module.exports = function (RED) {
     // Output configuration
     const isDebug = !!config.debug;
     const parseMode = config.dataformat || 'auto';
+    const ackPolicy = config.ackPolicy || 'explicit';
 
     // Helper: Convert BigInt to Number safely
     const toNumber = value => {
@@ -141,7 +148,7 @@ module.exports = function (RED) {
               // Configure consumer
               const consumerConfig = {
                 durable_name: config.consumerName,
-                ack_policy: config.ackPolicy || 'explicit',
+                ack_policy: ackPolicy,
                 ack_wait: parseDuration(config.ackWait || '30s'),
                 max_deliver: parseInt(config.maxDeliver, 10) || 5,
                 max_ack_pending: parseInt(config.maxAckPending, 10) || 1000,
@@ -208,13 +215,37 @@ module.exports = function (RED) {
           }
         }
 
+        // D19/R37: the actual policy of the durable consumer decides, not the
+        // configured one (a manual ack on an AckAll consumer acks earlier
+        // unfinished messages too).
+        const actual = (await consumer.info(true)).config.ack_policy;
+        rejected = actual !== ackPolicy;
+        if (rejected) {
+          consumer = null;
+          const err = new Error(
+            `Consumer ${config.consumerName} has ack policy "${actual}", the node is configured for "${ackPolicy}"`
+          );
+          err.code = 'ACK_POLICY_MISMATCH';
+          throw err;
+        }
+
         setGreenStatus(`${config.consumerName} (ready)`);
         return true;
       } catch (err) {
-        node.status({ fill: 'red', shape: 'ring', text: 'consumer error' });
+        node.status({
+          fill: 'red',
+          shape: 'ring',
+          text:
+            err.code === 'ACK_POLICY_MISMATCH'
+              ? 'ack policy mismatch'
+              : 'consumer error',
+        });
         throw err;
       }
     };
+
+    const coded = (code, message) =>
+      Object.assign(new Error(message), { code });
 
     // Helper: Process a single message
     const processMessage = async (send, jetMsg) => {
@@ -251,7 +282,11 @@ module.exports = function (RED) {
           sequence: toNumber(jetMsg.seq),
           timestamp: Date.now(),
           redelivered: jetMsg.info.redelivered || false,
-          redelivery_count: toNumber(jetMsg.info.redeliveryCount) || 0,
+          // deliveryCount 1 is the first delivery
+          redelivery_count: Math.max(
+            0,
+            toNumber(jetMsg.info.deliveryCount) - 1
+          ),
           pending: toNumber(jetMsg.info.pending) || 0,
         };
 
@@ -264,56 +299,36 @@ module.exports = function (RED) {
           outMsg.headers = headers;
         }
 
-        // Add acknowledgment functions based on policy
-        if (config.ackPolicy === 'explicit') {
-          outMsg.ack = () => {
-            try {
-              jetMsg.ack();
-              if (isDebug) {
-                node.log(`[STREAM CONSUMER] ACK: seq ${jetMsg.seq}`);
+        // Add acknowledgment functions based on policy (D19). A call after
+        // the node closed, or a second ack/nak/term, throws with a stable
+        // code: the calling function node's catch reaches a Catch node.
+        if (ackPolicy === 'explicit') {
+          let settled = false;
+          const call =
+            (name, terminal) =>
+            (...args) => {
+              if (closing) {
+                throw coded(
+                  'CONSUMER_CLOSED',
+                  `${name}() after the node closed`
+                );
               }
-            } catch (err) {
-              node.warn(`Failed to ACK message: ${err.message}`);
-            }
-          };
-
-          outMsg.nak = delay => {
-            try {
-              if (delay) {
-                jetMsg.nak(delay);
-              } else {
-                jetMsg.nak();
+              if (terminal) {
+                if (settled) {
+                  throw coded(
+                    'ALREADY_SETTLED',
+                    `${name}() on a message that was already settled`
+                  );
+                }
+                settled = true;
               }
-              if (isDebug) {
-                node.log(`[STREAM CONSUMER] NAK: seq ${jetMsg.seq}`);
-              }
-            } catch (err) {
-              node.warn(`Failed to NAK message: ${err.message}`);
-            }
-          };
-
-          outMsg.term = () => {
-            try {
-              jetMsg.term();
-              if (isDebug) {
-                node.log(`[STREAM CONSUMER] TERM: seq ${jetMsg.seq}`);
-              }
-            } catch (err) {
-              node.warn(`Failed to TERM message: ${err.message}`);
-            }
-          };
-
-          outMsg.inProgress = () => {
-            try {
-              jetMsg.working();
-              if (isDebug) {
-                node.log(`[STREAM CONSUMER] IN-PROGRESS: seq ${jetMsg.seq}`);
-              }
-            } catch (err) {
-              node.warn(`Failed to mark in-progress: ${err.message}`);
-            }
-          };
-        } else if (config.ackPolicy === 'all') {
+              jetMsg[name === 'inProgress' ? 'working' : name](...args);
+            };
+          outMsg.ack = call('ack', true);
+          outMsg.nak = call('nak', true);
+          outMsg.term = call('term', true);
+          outMsg.inProgress = call('inProgress', false);
+        } else if (ackPolicy === 'all') {
           // Auto-acknowledge
           jetMsg.ack();
         }
@@ -880,7 +895,8 @@ module.exports = function (RED) {
         await consumeMessages(msg, send);
         done();
       } catch (err) {
-        node.status({ fill: 'red', shape: 'ring', text: 'error' });
+        if (!rejected)
+          node.status({ fill: 'red', shape: 'ring', text: 'error' });
         done(err);
       }
     });

@@ -8,6 +8,7 @@ const {
   jetstreamManager,
 } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
+const { checkSubject } = require('../lib/subject');
 const { attachStatus } = require('../lib/status');
 const { toPayload } = require('../lib/payload');
 const { parseDuration } = require('../lib/duration');
@@ -798,11 +799,8 @@ module.exports = function (RED) {
             // subject but no payload is a valid empty-body batch item,
             // not an error.
             for (const item of items) {
-              if (!item || !item.subject) {
-                return new Error(
-                  'Every batch item requires a subject (msg.batch[n].subject)'
-                );
-              }
+              const invalid = checkSubject(item?.subject);
+              if (invalid) return invalid;
             }
             // Confirmed against a real broker (not just reasoned from the
             // .d.ts): a mismatched `expect` on a middle (add()'ed) item is
@@ -943,12 +941,9 @@ module.exports = function (RED) {
 
         // Determine subject
         let subject = msg.subject || config.defaultSubject;
-        if (!subject) {
-          done(
-            new Error(
-              'No subject specified (use msg.subject or configure default subject)'
-            )
-          );
+        const invalid = checkSubject(subject);
+        if (invalid) {
+          done(invalid);
           return;
         }
 

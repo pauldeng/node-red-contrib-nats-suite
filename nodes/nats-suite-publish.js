@@ -3,6 +3,7 @@
 const { TimeoutError, headers: natsHeaders } = require('@nats-io/nats-core');
 const { resolveServer } = require('../lib/connect');
 const { attachStatus } = require('../lib/status');
+const { checkSubject } = require('../lib/subject');
 
 module.exports = function (RED) {
   function NatsPublishNode(config) {
@@ -125,13 +126,9 @@ module.exports = function (RED) {
       }
 
       const subject = resolveSubject(msg);
-      if (!subject) {
-        msg.error = {
-          message:
-            'No subject specified. Set subject in node config' +
-            (enableTopicOverride ? ' or provide msg.topic' : ''),
-          code: 'NO_SUBJECT',
-        };
+      const invalid = checkSubject(subject);
+      if (invalid) {
+        msg.error = { message: invalid.message, code: invalid.code };
         send(msg);
         return msg.error;
       }
@@ -234,13 +231,10 @@ module.exports = function (RED) {
       }
 
       const subject = resolveSubject(msg);
-      if (!subject) {
-        msg.error = {
-          message:
-            'No subject specified. Set subject in node config' +
-            (enableTopicOverride ? ' or provide msg.topic' : ''),
-          code: 'NO_SUBJECT',
-        };
+
+      const invalid = checkSubject(subject);
+      if (invalid) {
+        msg.error = { message: invalid.message, code: invalid.code };
         send(msg);
         return msg.error;
       }
@@ -400,21 +394,10 @@ module.exports = function (RED) {
         }
 
         const subject = resolveSubject(msg);
-        if (!subject) {
-          if (mode === 'reply') {
-            done(
-              new Error(
-                'Reply mode: no reply subject (msg._reply or msg._unsreply) found. Cannot send reply.'
-              )
-            );
-            return;
-          }
-          done(
-            new Error(
-              'No subject specified. Set subject in node config' +
-                (enableTopicOverride ? ' or provide msg.topic' : '')
-            )
-          );
+
+        const invalid = checkSubject(subject);
+        if (invalid) {
+          done(invalid);
           return;
         }
 
