@@ -3,10 +3,10 @@
 // Tests for Step 6's Node-RED completion contract: on('input') must call
 // done() on success / done(err) on failure (never node.error(err, msg) as
 // well - that double-fires Catch nodes), and on('close') must take and call
-// done(). Covers the four files that got this wiring in Step 6 - subscribe,
-// stream-publisher, stream-consumer, server-manager. publish.js and
+// done(). Covers the three files that got this wiring in Step 6 - subscribe,
+// stream-publisher, stream-consumer. publish.js and
 // server.js already had this contract before Step 6 and are covered by
-// test/publish.test.js and test/reconnect.test.js respectively.
+// test/publish.test.js and test/runtime/reconnect.test.js respectively.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -163,26 +163,6 @@ function streamConsumerNode(
     operation: 'consume',
     debug: false,
     wires: [[wireTo]],
-  };
-}
-
-function serverManagerNode(id, port, wireTo, overrides) {
-  return {
-    id,
-    type: 'nats-suite-server-manager',
-    z: 'FLOW',
-    name: '',
-    port,
-    enableJetStream: false,
-    storeDir: '',
-    enableLeafNodeMode: false,
-    leafPort: 7422,
-    leafRemoteUrl: '',
-    leafRemoteUser: '',
-    autoStart: false,
-    debug: false,
-    wires: [wireTo ? [wireTo] : []],
-    ...overrides,
   };
 }
 
@@ -361,103 +341,6 @@ test('subscribe: Complete fires after a real dynamic-mode subscription update', 
       sub,
       'complete event should be attributed to the subscribe node'
     );
-  } finally {
-    if (flowId) await ignoreFailure(deleteFlow(flowId));
-    comms.close();
-  }
-});
-
-test('server-manager: Catch/Complete fire correctly and close awaits process exit', async t => {
-  if (!(await checkStack(t))) return;
-
-  const id = uid('smc-');
-  const port = 4300 + (seq % 100);
-  const sm = `${id}sm`;
-  const badSm = `${id}badsm`;
-  const injStatus = `${id}injstatus`;
-  const injStart = `${id}injstart`;
-  const injBadStart = `${id}injbadstart`;
-  const cat = `${id}cat`;
-  const dbgCat = `${id}dbgcat`;
-  const cmp = `${id}cmp`;
-  const dbgCmp = `${id}dbgcmp`;
-  // The harness copies the current test broker's binary into the shared bin
-  // mount, so this exercises Server Manager at the same supported version.
-  const binOverrides = {
-    binarySource: 'custom',
-    customBinaryPath: '/data/bin/nats-server',
-  };
-
-  const nodes = [
-    serverManagerNode(sm, port, cmp, binOverrides),
-    serverManagerNode(badSm, port + 1, null, {
-      binarySource: 'custom',
-      customBinaryPath: '/definitely/missing/nats-server',
-    }),
-    injectNode(injStatus, sm, [{ p: 'command', v: 'status', vt: 'str' }]),
-    injectNode(injStart, sm, [{ p: 'command', v: 'start', vt: 'str' }]),
-    injectNode(injBadStart, badSm, [{ p: 'command', v: 'start', vt: 'str' }]),
-    catchNode(cat, [badSm], dbgCat),
-    debugNode(dbgCat),
-    completeNode(cmp, [sm], dbgCmp),
-    debugNode(dbgCmp),
-  ];
-
-  const comms = connectComms();
-  let flowId;
-  try {
-    await comms.ready;
-    const ready = comms.waitForStatus(sm, d => d.fill === 'grey', 15000);
-    flowId = await deployFlow(nodes);
-    await ready;
-
-    const caught = comms.waitForDebug(dbgCat, 8000);
-    await triggerInject(injBadStart);
-    const caughtMsg = await caught;
-    assert.equal(caughtMsg.error.source.id, badSm);
-
-    // 1) done() wiring: a "status" command (no real work, no failure path
-    // to force deterministically) still has to reach the Complete node.
-    const completed = comms.waitForDebug(dbgCmp, 8000);
-    await triggerInject(injStatus);
-    const completeMsg = await completed;
-    assert.equal(completeMsg.complete.source.id, sm);
-
-    // 2) The close-handler bug fix: start a real embedded nats-server, then
-    // delete the flow. Before Step 6 the zero-arg async close handler was
-    // never awaited by Node-RED (dispatch is by declared arity), so
-    // deleteFlow() could resolve while the child process was still shutting
-    // down. Proof it's fixed: immediately redeploying a fresh node bound to
-    // the SAME port must succeed - if the old process were still holding
-    // the port, the new one would get stuck in 'error' status instead of
-    // reaching 'running'.
-    const running = comms.waitForStatus(sm, d => d.fill === 'green', 20000);
-    await triggerInject(injStart);
-    await running;
-
-    await deleteFlow(flowId);
-    flowId = null;
-
-    const sm2 = `${id}sm2`;
-    const flow2 = [
-      serverManagerNode(sm2, port, null, { ...binOverrides, autoStart: true }),
-    ];
-    const settled2 = comms.waitForStatus(
-      sm2,
-      d => d.fill === 'green' || d.fill === 'red',
-      20000
-    );
-    const flowId2 = await deployFlow(flow2);
-    try {
-      const status = await settled2;
-      assert.equal(
-        status.fill,
-        'green',
-        'redeploying on the same port must succeed - the old process should already be gone by the time close() resolved'
-      );
-    } finally {
-      await ignoreFailure(deleteFlow(flowId2));
-    }
   } finally {
     if (flowId) await ignoreFailure(deleteFlow(flowId));
     comms.close();

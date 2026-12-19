@@ -2,7 +2,7 @@
 
 // Static parse checks for Step 7 (theme-correct editor UI) - the core-node
 // half of the editor files (publish, subscribe, stream-publisher,
-// stream-consumer, server, server-manager). Pure HTML/text parsing, no
+// stream-consumer, server). Pure HTML/text parsing, no
 // Docker/NATS/Node-RED runtime needed.
 
 const { test } = require('node:test');
@@ -12,7 +12,6 @@ const path = require('node:path');
 
 const FILES = [
   'nats-suite-server.html',
-  'nats-suite-server-manager.html',
   'nats-suite-publish.html',
   'nats-suite-subscribe.html',
   'nats-suite-stream-publisher.html',

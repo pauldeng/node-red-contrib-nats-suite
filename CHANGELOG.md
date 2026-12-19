@@ -1,5 +1,16 @@
 ## Changelog
 
+### Unreleased — 2.0.0
+
+#### Removed: `nats-suite-server-manager`
+
+The package no longer starts a NATS server inside Node-RED. Run `nats-server` yourself.
+
+- Docker: `docker run -p 4222:4222 nats:2.15.4 -js`
+- System package or binary: see [Installation](https://docs.nats.io/running-a-nats-service/introduction/installation).
+
+After the upgrade, a flow that contains the node shows it as an unknown type. Delete the node. Point the `nats-suite-server` config node at your own server.
+
 ### 1.0.1 – Release and CI hardening
 
 - Fixed CI's embedded NATS server startup on clean runners.

@@ -11,14 +11,16 @@ const { startNodeRed } = require('../helpers/node-red');
 const { startNats } = require('../helpers/nats');
 
 describe('server-pool', () => {
-  let a, b, red, ncB;
+  let a, b, red, ncA, ncB;
   before(async () => {
     [a, b] = await Promise.all([startNats(), startNats()]);
     red = await startNodeRed({ packageDir: path.resolve(__dirname, '../..') });
+    ncA = await connect({ servers: a.url });
     ncB = await connect({ servers: b.url });
   });
   after(async () => {
     try {
+      await ncA?.close();
       await ncB?.close();
       await red?.stop();
     } finally {
@@ -68,6 +70,28 @@ describe('server-pool', () => {
         y: 200,
         props: [{ p: 'payload' }],
         payload: 'moved',
+        payloadType: 'str',
+        wires: [['n-pub']],
+      },
+      {
+        id: 'i-pre',
+        type: 'inject',
+        z: 'tab',
+        x: 100,
+        y: 160,
+        props: [{ p: 'payload' }],
+        payload: 'before',
+        payloadType: 'str',
+        wires: [['n-pub']],
+      },
+      {
+        id: 'i-post',
+        type: 'inject',
+        z: 'tab',
+        x: 100,
+        y: 240,
+        props: [{ p: 'payload' }],
+        payload: 'after',
         payloadType: 'str',
         wires: [['n-pub']],
       },
@@ -123,6 +147,16 @@ describe('server-pool', () => {
         red.waitForStatus('n-pub', s => s.fill === 'green'),
         red.deploy(flow),
       ]);
+      // Each broker records what it receives, so routing is exclusive.
+      const onA = [];
+      const onB = [];
+      ncA.subscribe(subject, { callback: (_e, m) => onA.push(m.string()) });
+      ncB.subscribe(subject, { callback: (_e, m) => onB.push(m.string()) });
+      await Promise.all([ncA.flush(), ncB.flush()]);
+      await red.inject('i-pre');
+      await sleep(500); // allow-timer: bounded wait for a delivery that must reach only A
+      await Promise.all([ncA.flush(), ncB.flush()]);
+      assert.deepEqual([onA, onB], [['before'], []]);
       const [setMsg] = await Promise.all([
         red.waitForDebug(d => Array.isArray(d.msg?.payload)),
         red.inject('i-set'),
@@ -131,22 +165,20 @@ describe('server-pool', () => {
         setMsg.msg.payload.some(s => String(s).includes(String(b.port))),
         `pool must contain broker B: ${JSON.stringify(setMsg.msg.payload)}`
       );
-      // Publish until broker B receives it: the move is asynchronous.
-      const sub = ncB.subscribe(subject, { max: 1 });
-      await ncB.flush();
-      let received;
-      const reader = (async () => {
-        for await (const m of sub) received = m.string();
-      })();
+      // The move is asynchronous: publish until B receives, then check exclusivity.
       const deadline = Date.now() + 15_000;
-      while (received === undefined) {
+      while (!onB.includes('moved')) {
         if (Date.now() > deadline)
           throw new Error('broker B never received the publish');
         await red.inject('i-pub');
         await sleep(200); // allow-timer: re-publish until the connection has moved
       }
-      await reader;
-      assert.equal(received, 'moved');
+      onA.length = 0;
+      onB.length = 0;
+      await red.inject('i-post');
+      await sleep(500); // allow-timer: bounded wait for a delivery that must reach only B
+      await Promise.all([ncA.flush(), ncB.flush()]);
+      assert.deepEqual([onA, onB], [[], ['after']]);
     });
   }
 
@@ -185,4 +217,84 @@ describe('server-pool', () => {
       assert.equal(settled, reconnectAfterSet ? 'left' : 'stayed');
     });
   }
+
+  // A one-node flow with a get-servers pool node; operation can be overridden per inject.
+  const getFlow = () => [
+    { id: 'tab', type: 'tab', label: 'pool' },
+    { id: 'srv', type: 'nats-suite-server', server: a.url, authMethod: 'none' },
+    {
+      id: 'i-get',
+      type: 'inject',
+      z: 'tab',
+      props: [{ p: 'payload' }],
+      payload: '',
+      payloadType: 'date',
+      wires: [['n-pool']],
+    },
+    {
+      id: 'i-bad',
+      type: 'inject',
+      z: 'tab',
+      props: [
+        { p: 'operation', v: 'set-servers', vt: 'str' },
+        { p: 'payload', v: '[]', vt: 'json' },
+      ],
+      wires: [['n-pool']],
+    },
+    {
+      id: 'n-pool',
+      type: 'nats-suite-server-pool',
+      z: 'tab',
+      server: 'srv',
+      operation: 'get-servers',
+      wires: [['dbg']],
+    },
+    {
+      id: 'n-catch',
+      type: 'catch',
+      z: 'tab',
+      scope: ['n-pool'],
+      wires: [['dbg-err']],
+    },
+    {
+      id: 'dbg',
+      type: 'debug',
+      z: 'tab',
+      active: true,
+      complete: 'true',
+      wires: [],
+    },
+    {
+      id: 'dbg-err',
+      type: 'debug',
+      z: 'tab',
+      active: true,
+      complete: 'true',
+      wires: [],
+    },
+  ];
+
+  test('get-servers returns the dialed pool; an invalid set-servers is rejected and changes nothing', async () => {
+    await Promise.all([
+      red.waitForStatus('n-pool', s => s.fill === 'green'),
+      red.deploy(getFlow()),
+    ]);
+    const get = async () => {
+      const [m] = await Promise.all([
+        red.waitForDebug(d => Array.isArray(d.msg?.servers)),
+        red.inject('i-get'),
+      ]);
+      return m.msg;
+    };
+    const before = await get();
+    assert.ok(before.payload.some(s => s.includes(String(a.port))));
+    assert.equal(before.servers.length, before.payload.length);
+    assert.equal(typeof before.servers[0].gossiped, 'boolean');
+    const [err] = await Promise.all([
+      red.waitForDebug(d => /non-empty array/.test(d.msg?.error?.message)),
+      red.inject('i-bad'),
+    ]);
+    assert.ok(err);
+    assert.deepEqual((await get()).payload, before.payload);
+  });
 });

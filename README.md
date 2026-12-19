@@ -16,8 +16,6 @@ A comprehensive Node-RED module for NATS (NATS Messaging System) with support fo
 - **Requires**: Node-RED `>= 5.0.0`, Node.js `>= 22.13.0`, NATS Server `>= 2.14` (JetStream enabled for JetStream/KV/Object Store features).
 - Automated tests are in `test/` (`npm test` against the Docker stack).
 
-> **Server Manager credential migration:** authentication passwords, tokens, and Leaf Node passwords now use Node-RED's encrypted credential store. After upgrading, re-enter these values in each Server Manager node; old plaintext flow properties are ignored.
-
 ## Features
 
 ### Core NATS (Basic NATS Core Functionality)
@@ -31,7 +29,6 @@ A comprehensive Node-RED module for NATS (NATS Messaging System) with support fo
 - **Authentication**: Token, Username/Password, JWT or NKey
 - **Reconnect**: Automatic reconnection on connection loss
 - **Clustering**: Support for NATS clustering
-- **Leaf Nodes**: Support for NATS Leaf Node connections
 
 ### JetStream (JetStream Functionality)
 
@@ -70,11 +67,10 @@ This is a new package, not an npm update of the unscoped `node-red-contrib-nats-
 
 ### Configuration & Management
 
-| Node                          | Description                                                                          | Category   |
-| ----------------------------- | ------------------------------------------------------------------------------------ | ---------- |
-| **nats-suite-server**         | NATS Server connection configuration (for all other nodes)                           | Config     |
-| **nats-suite-server-pool**    | Get/set the shared connection's known server pool (`getServers`/`setServers`)        | Management |
-| **nats-suite-server-manager** | Embedded NATS Server with MQTT bridge, JetStream, custom binaries, Leaf Node support | Management |
+| Node                       | Description                                                                   | Category   |
+| -------------------------- | ----------------------------------------------------------------------------- | ---------- |
+| **nats-suite-server**      | NATS Server connection configuration (for all other nodes)                    | Config     |
+| **nats-suite-server-pool** | Get/set the shared connection's known server pool (`getServers`/`setServers`) | Management |
 
 ### Core NATS
 
@@ -201,113 +197,23 @@ Note: Include `replyTo` subject in your payload for manual request/reply pattern
 
 ## NATS Server Setup
 
-### Option 1: External NATS Server
+nats-suite does not start a NATS server. Run your own `nats-server`. See [installation](https://docs.nats.io/running-a-nats-service/introduction/installation).
 
 ```bash
-docker run -p 4222:4222 nats:latest
+docker run -p 4222:4222 nats:2.15.4 -js
 # or
-nats-server
-```
-
-### Option 2: NATS Server Manager (in Node-RED)
-
-Use the `nats-suite-server-manager` node to run an embedded NATS server directly in Node-RED:
-
-#### Binary Source Options
-
-| Source            | Description                                                                                                                                                                                   |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Auto-detect**   | Checks available local/cache locations, then `/usr/local/bin`, `/usr/bin`, and system PATH. This package neither bundles a NATS server binary nor declares a `nats-memory-server` dependency. |
-| **Custom Binary** | Mount your own nats-server binary (e.g., `/data/bin/nats-server-v2.14.0-linux-amd64`)                                                                                                         |
-| **System PATH**   | Uses `nats-server` from system PATH only                                                                                                                                                      |
-
-#### Features
-
-- **MQTT Bridge**: Enable MQTT protocol support (port configurable)
-- **WebSocket**: Browser-based client connections
-- **TLS/SSL**: Encrypted connections with certificate support
-- **Authentication**: Token or username/password authentication
-- **JetStream**: Persistent streams and KV store
-- **Leaf Node Mode**: Connect to remote NATS clusters
-- **HTTP Monitoring**: Server stats via HTTP endpoints (`/varz`, `/connz`, `/healthz`, etc.)
-
-No NATS server binary is bundled. Install `nats-server` on the host, mount a
-custom binary, or provide an externally managed binary in one of the locations
-checked by auto-detect.
-
-#### Control Commands
-
-```javascript
-msg.payload.command = 'start'; // Start server
-msg.payload.command = 'stop'; // Stop server
-msg.payload.command = 'restart'; // Restart server
-msg.payload.command = 'status'; // Get server status
-msg.payload.command = 'toggle'; // Toggle start/stop
-```
-
-#### Output Payload (on start)
-
-```javascript
-{
-  type: "embedded",           // or "leaf"
-  port: 4223,
-  url: "nats://localhost:4223",
-  version: "2.14.0",
-  binarySource: "custom",     // "auto", "custom", or "system"
-  binaryPath: "/data/bin/nats-server-v2.14.0-linux-amd64",
-  mqtt: { enabled: true, port: 1884, url: "mqtt://localhost:1884" },
-  jetstream: true
-}
+nats-server -js
 ```
 
 ## Requirements
 
 - Node-RED >= 5.0.0
 - Node.js >= 22.13.0
-- NATS Server (local, remote or Leaf Node)
+- NATS Server (local or remote)
 
 ---
 
 ## Advanced Features
-
-### Server Manager Extensions
-
-#### **Custom Binary Support**
-
-- Mount your own `nats-server` binary for specific versions
-- Binary source selection: Auto-detect, Custom Binary, System PATH
-- Status display shows: `bin:4223 v2.14.0` (source:port version)
-
-#### **MQTT Bridge**
-
-- Enable MQTT protocol on embedded server
-- Configurable MQTT port (default: 1883)
-- Auto-enables JetStream (required for MQTT)
-- Auto-generates server name if not set
-
-#### **WebSocket Support**
-
-- Enable WebSocket for browser-based clients
-- Configurable WebSocket port (default: 8080)
-- Works with nats.ws JavaScript client
-
-#### **TLS/SSL Encryption**
-
-- Enable TLS for encrypted connections
-- Certificate and key file paths
-- Optional CA certificate for client verification
-- Client certificate verification option
-
-#### **Authentication**
-
-- Token-based authentication
-- Username/password authentication
-- Simple single-user setup
-
-#### **HTTP Monitoring**
-
-- Enable HTTP monitoring port for server statistics
-- Endpoints: `/varz`, `/connz`, `/subsz`, `/jsz`, `/healthz`
 
 ### Core NATS Extensions
 
@@ -377,7 +283,6 @@ This section provides a comprehensive overview of NATS features and their implem
 | NKey Auth              | ✅ Complete        | `nats-suite-server`                          | NKey-based authentication                                                                                                         |
 | Auto Reconnect         | ✅ Complete        | `nats-suite-server`                          | Automatic reconnection handling                                                                                                   |
 | Clustering             | ✅ Complete        | `nats-suite-server`                          | Multi-server connections                                                                                                          |
-| Leaf Nodes             | ✅ Complete        | `nats-suite-server-manager`                  | Edge server connections                                                                                                           |
 | Message Tracing        | 🔄 Partial         | `nats-suite-server`                          | One connection-level switch; covers `nats-suite-publish` and `nats-suite-stream-publisher` today, not yet KV/Object Store/Service |
 | Dynamic Server Pool    | ✅ Complete        | `nats-suite-server-pool`                     | Get/set the client's known server list; `reconnectAfterSet` forces an explicit reconnect onto the new pool                        |
 | Scatter-Gather Request | ✅ Complete        | `nats-suite-publish`                         | `requestMany` mode; `timer`/`count`/`stall`/`sentinel` strategies, collects all replies into one output message                   |
@@ -476,29 +381,15 @@ This section provides a comprehensive overview of NATS features and their implem
 | Service Groups     | ✅ Complete | `nats-suite-service` | `groupSubject`/`groupQueue` namespace endpoints under a subject prefix via `addGroup()`            |
 | Reset Stats        | ✅ Complete | `nats-suite-service` | `operation: reset` zeroes both the library's real per-endpoint stats and the node's local counters |
 
-#### Server Management Features
-
-| Feature            | Status      | Node                        | Notes                       |
-| ------------------ | ----------- | --------------------------- | --------------------------- |
-| Embedded Server    | ✅ Complete | `nats-suite-server-manager` | Run NATS in Node-RED        |
-| Custom Binary      | ✅ Complete | `nats-suite-server-manager` | Use specific server version |
-| MQTT Bridge        | ✅ Complete | `nats-suite-server-manager` | MQTT protocol support       |
-| WebSocket          | ✅ Complete | `nats-suite-server-manager` | Browser client support      |
-| JetStream Enable   | ✅ Complete | `nats-suite-server-manager` | Enable persistence          |
-| HTTP Monitoring    | ✅ Complete | `nats-suite-server-manager` | /varz, /connz, /healthz     |
-| Leaf Node Mode     | ✅ Complete | `nats-suite-server-manager` | Connect to remote clusters  |
-| Start/Stop/Restart | ✅ Complete | `nats-suite-server-manager` | Server control commands     |
-
 ### Coverage Summary
 
-| Category              | Implemented | In Development | Not Implemented | Coverage |
-| --------------------- | ----------- | -------------- | --------------- | -------- |
-| **Core NATS**         | 16          | 1              | 2               | 84%      |
-| **JetStream**         | 24          | 5              | 0               | 83%      |
-| **KV Store**          | 18          | 0              | 0               | 100%     |
-| **Object Store**      | 13          | 0              | 0               | 100%     |
-| **Services API**      | 9           | 0              | 0               | 100%     |
-| **Server Management** | 8           | 0              | 0               | 100%     |
+| Category         | Implemented | In Development | Not Implemented | Coverage |
+| ---------------- | ----------- | -------------- | --------------- | -------- |
+| **Core NATS**    | 14          | 1              | 2               | 82%      |
+| **JetStream**    | 24          | 5              | 0               | 83%      |
+| **KV Store**     | 18          | 0              | 0               | 100%     |
+| **Object Store** | 13          | 0              | 0               | 100%     |
+| **Services API** | 9           | 0              | 0               | 100%     |
 
 ### Legend
 

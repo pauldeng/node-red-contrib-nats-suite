@@ -1,6 +1,6 @@
 # Agent instructions
 
-node-red-contrib-nats-suite is a Node-RED 5 package of 12 nodes wrapping `@nats-io/*@3.4.0` (Core, JetStream, KV, Object Store, Services).
+node-red-contrib-nats-suite is a Node-RED 5 package of 11 nodes wrapping `@nats-io/*@3.4.0` (Core, JetStream, KV, Object Store, Services).
 
 Floors: Node.js `>=22.9.0`, Node-RED `>=5.0.0`, nats-server `>=2.14`. No new runtime dependencies. No backward-compatible fallbacks for missing flow properties — current editor defaults win.
 

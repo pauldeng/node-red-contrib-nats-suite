@@ -74,19 +74,14 @@ async function waitForAdminApi(timeoutMs = 30000) {
 // is skippable; product or startup failures must fail the test.
 async function ensureStackUp() {
   if (!dockerAvailable()) return 'Docker is not available on this host';
+  // The ./node-red bind mount must exist and be user-owned; otherwise Docker
+  // creates it as root and Node-RED cannot write to it.
+  fs.mkdirSync(path.join(REPO_ROOT, 'node-red'), { recursive: true });
   try {
-    fs.mkdirSync(path.join(REPO_ROOT, 'bin'), { recursive: true });
     execFileSync('docker', ['compose', 'up', '-d', 'nats-server', 'nodered'], {
       cwd: REPO_ROOT,
       stdio: 'ignore',
     });
-    const natsBinaryPath = path.join(REPO_ROOT, 'bin', 'nats-server');
-    execFileSync('docker', [
-      'cp',
-      'nats-server-dev:/nats-server',
-      natsBinaryPath,
-    ]);
-    fs.chmodSync(natsBinaryPath, 0o755);
   } catch (err) {
     throw new Error(`docker compose up failed: ${err.message}`, { cause: err });
   }

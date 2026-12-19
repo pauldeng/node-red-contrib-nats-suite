@@ -1,5 +1,4 @@
 node_modules/
-bin/
 *.log
 *.tgz
 .DS_Store
@@ -10,9 +9,7 @@ bin/
 .eslintcache
 yarn.lock
 
-# Ignore everything in examples directory except flows.json
-node-red/**
-!node-red/flows.json
+node-red/
 
 .env
 .dev/
