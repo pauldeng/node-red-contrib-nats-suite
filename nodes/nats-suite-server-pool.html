@@ -6,7 +6,6 @@
       name: { value: '' },
       server: { value: '', type: 'nats-suite-server', required: true },
       operation: { value: 'get-servers', required: true },
-      reconnectAfterSet: { value: false },
     },
     inputs: 1,
     outputs: 1,
@@ -27,10 +26,6 @@
         const $s = $('#node-input-' + k);
         if ($s.is('select') && $s.val() === null) $s.val(d.value);
       });
-      $('#node-input-operation').on('change', function () {
-        $('#reconnect-row').toggle($(this).val() === 'set-servers');
-      });
-      $('#node-input-operation').trigger('change');
     },
   });
 </script>
@@ -46,12 +41,6 @@
       <option value="get-servers">Get servers</option>
       <option value="set-servers">Set servers</option>
     </select>
-  </div>
-  <div class="form-row" id="reconnect-row">
-    <span style="display:inline-block; width:100px"></span>
-    <label for="node-input-reconnectAfterSet" style="width:auto">
-      <input type="checkbox" id="node-input-reconnectAfterSet" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Reconnect after set
-    </label>
   </div>
   <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
@@ -72,16 +61,14 @@ The operation can be overridden per-message via `msg.operation`.
 
 ### What `set-servers` does to the live connection
 
-- The new list does not contain the current server: the NATS client moves the connection to a server in the new list by itself. Requests in flight on the connection are rejected. **Reconnect after set** adds nothing in this case.
+- The new list does not contain the current server: the NATS client moves the connection to a server in the new list by itself. Requests in flight on the connection are rejected.
 - The new list still contains the current server: the connection stays. Requests in flight continue.
-- The new list still contains the current server and **Reconnect after set** is on (or `msg.reconnectAfterSet` is `true`): the node forces a reconnect. Requests in flight are rejected.
 
 ### Inputs
 
 For `set-servers`:
 
 : payload (string[]) : non-empty array of `host` and `port` strings to replace the pool with
-: reconnectAfterSet (boolean, optional) : overrides the configured reconnect-after-set toggle for this message
 
 ### Outputs
 

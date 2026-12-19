@@ -14,6 +14,27 @@
     "authMethod": "none"
   },
   {
+    "id": "inject-create-bucket",
+    "type": "inject",
+    "z": "kv-examples",
+    "name": "0. Create bucket",
+    "props": [
+      {
+        "p": "operation",
+        "v": "bucket-create",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 60,
+    "wires": [["kv-put"]]
+  },
+  {
     "id": "comment-kv-put",
     "type": "comment",
     "z": "kv-examples",
@@ -29,8 +50,14 @@
     "z": "kv-examples",
     "name": "1. Put Key",
     "props": [
-      { "p": "payload" },
-      { "p": "key", "v": "config.timeout", "vt": "str" }
+      {
+        "p": "payload"
+      },
+      {
+        "p": "key",
+        "v": "config.timeout",
+        "vt": "str"
+      }
     ],
     "repeat": "",
     "crontab": "",
@@ -81,7 +108,13 @@
     "type": "inject",
     "z": "kv-examples",
     "name": "2. Delete Key",
-    "props": [{ "p": "key", "v": "config.timeout", "vt": "str" }],
+    "props": [
+      {
+        "p": "key",
+        "v": "config.timeout",
+        "vt": "str"
+      }
+    ],
     "repeat": "",
     "crontab": "",
     "once": false,
@@ -141,7 +174,13 @@
     "type": "inject",
     "z": "kv-examples",
     "name": "3. Get Key",
-    "props": [{ "p": "key", "v": "config.timeout", "vt": "str" }],
+    "props": [
+      {
+        "p": "key",
+        "v": "config.timeout",
+        "vt": "str"
+      }
+    ],
     "repeat": "",
     "crontab": "",
     "once": false,
@@ -190,7 +229,11 @@
     "type": "inject",
     "z": "kv-examples",
     "name": "4. List Keys",
-    "props": [{ "p": "payload" }],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
     "repeat": "",
     "crontab": "",
     "once": false,

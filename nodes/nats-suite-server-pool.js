@@ -12,7 +12,6 @@ module.exports = function (RED) {
     if (!this.config) return;
 
     const operation = config.operation || 'get-servers';
-    const reconnectAfterSet = !!config.reconnectAfterSet;
 
     const detachStatus = attachStatus(node, this.config);
     this.config.registerConnectionUser(node.id);
@@ -25,7 +24,7 @@ module.exports = function (RED) {
       msg.servers = servers;
     }
 
-    node.on('input', async function (msg, send, done) {
+    node.on('input', function (msg, send, done) {
       try {
         if (node.config.connectionStatus !== 'connected') {
           done({
@@ -75,28 +74,11 @@ module.exports = function (RED) {
             return;
           }
 
-          let clientMoves;
           try {
-            clientMoves = node.config.setServers(list);
+            node.config.setServers(list);
           } catch (err) {
             done(new Error(`set-servers failed: ${err.message}`));
             return;
-          }
-
-          const shouldReconnect =
-            msg.reconnectAfterSet !== undefined
-              ? !!msg.reconnectAfterSet
-              : reconnectAfterSet;
-          // The client already reconnects when the current server left the list.
-          if (shouldReconnect && !clientMoves) {
-            try {
-              await node.config.reconnect();
-            } catch (err) {
-              done(
-                new Error(`reconnect after set-servers failed: ${err.message}`)
-              );
-              return;
-            }
           }
 
           emitCurrentPool(msg);

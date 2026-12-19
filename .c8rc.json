@@ -2,9 +2,8 @@
   "include": ["nodes/**", "lib/**"],
   "all": true,
   "check-coverage": true,
-  "_comment": "TEMPORARY floors: committed state measures lines 88.5, branches 77.1 (stable over 2 runs), so lines and branches are set to measured minus 1. Plan floors are 90 lines, 80 branches, 90 functions; raise toward them, never lower.",
-  "lines": 87,
-  "branches": 76,
+  "lines": 90,
+  "branches": 80,
   "functions": 90,
   "reporter": ["text-summary", "text"]
 }

@@ -1,7 +1,7 @@
 'use strict';
 // server-pool set-servers moves a shared connection between two real brokers.
 // nats.js 3.5.0 moves the connection itself when the current server leaves
-// the list, so the result must be the same with reconnectAfterSet on or off.
+// the list; the node does not force a reconnect when the current server stays.
 const { describe, test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -36,7 +36,7 @@ describe('server-pool', () => {
   // A deploy that reuses ids with new wires can crash Node-RED's rewire.
   afterEach(() => red.deploy([]));
 
-  const poolFlow = (servers, reconnectAfterSet, subject) => {
+  const poolFlow = (servers, subject) => {
     const flow = [
       { id: 'tab', type: 'tab', label: 'pool' },
       {
@@ -64,7 +64,6 @@ describe('server-pool', () => {
         y: 100,
         server: 'srv',
         operation: 'set-servers',
-        reconnectAfterSet,
         wires: [['dbg']],
       },
       {
@@ -140,14 +139,10 @@ describe('server-pool', () => {
     return flow;
   };
 
-  for (const reconnectAfterSet of [true, false]) {
-    test(`set-servers to another broker moves the connection (reconnectAfterSet ${reconnectAfterSet})`, async () => {
-      const subject = `pool.${reconnectAfterSet}.${Date.now()}`;
-      const flow = poolFlow(
-        [`127.0.0.1:${b.port}`],
-        reconnectAfterSet,
-        subject
-      );
+  {
+    test('set-servers to another broker moves the connection', async () => {
+      const subject = `pool.${Date.now()}`;
+      const flow = poolFlow([`127.0.0.1:${b.port}`], subject);
       await Promise.all([
         red.waitForStatus('n-pub', s => s.fill === 'green'),
         red.deploy(flow),
@@ -187,14 +182,12 @@ describe('server-pool', () => {
     });
   }
 
-  // New list [A, B] keeps the current server A. Only the forced reconnect
-  // makes the subscribe node on the shared connection leave green.
-  for (const reconnectAfterSet of [true, false]) {
-    test(`set-servers keeping the current broker (reconnectAfterSet ${reconnectAfterSet})`, async () => {
+  // New list [A, B] keeps the current server A: the connection stays up.
+  {
+    test('set-servers keeping the current broker leaves the connection alone', async () => {
       const flow = poolFlow(
         [`127.0.0.1:${a.port}`, `127.0.0.1:${b.port}`],
-        reconnectAfterSet,
-        `keep.${reconnectAfterSet}.${Date.now()}`
+        `keep.${Date.now()}`
       );
       await Promise.all([
         red.waitForStatus('n-sub', s => s.fill === 'green'),
@@ -203,7 +196,7 @@ describe('server-pool', () => {
       // A status watcher from before the inject sees every change; for the
       // negative case the 2 s window starts only after the set-servers output (C11).
       let left = false;
-      const leaving = (async () => {
+      void (async () => {
         try {
           await red.waitForStatus('n-sub', s => s.fill !== 'green', 30_000);
           left = true;
@@ -217,18 +210,9 @@ describe('server-pool', () => {
       ]);
       const ports = setMsg.msg.payload.join();
       assert.ok(ports.includes(a.port) && ports.includes(b.port), ports);
-      if (reconnectAfterSet) {
-        await leaving;
-        assert.ok(left, 'the forced reconnect must take n-sub out of green');
-      } else {
-        const window = red.waitForStatus(
-          'n-sub',
-          s => s.fill !== 'green',
-          2000
-        ); // allow-timer: bounded negative window after the set output
-        await assert.rejects(window, /^Error: timed out waiting for status/);
-        assert.equal(left, false, 'no status change before or after the set');
-      }
+      const window = red.waitForStatus('n-sub', s => s.fill !== 'green', 2000); // allow-timer: bounded negative window after the set output
+      await assert.rejects(window, /^Error: timed out waiting for status/);
+      assert.equal(left, false, 'no status change before or after the set');
     });
   }
 

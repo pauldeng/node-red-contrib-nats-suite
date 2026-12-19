@@ -83,7 +83,7 @@ This is a new package, not an npm update of the unscoped `node-red-contrib-nats-
 
 | Node                            | Function                                                                                                                                     | Input                                                       | Output                                           |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------ |
-| **nats-suite-stream-publisher** | Publishes to JetStream streams + Stream management (create/update/update-subjects/delete/purge/list/info)                                    | `msg.payload`, Stream name, `msg.operation`, `msg.subjects` | -                                                |
+| **nats-suite-stream-publisher** | Publishes to JetStream streams + Stream management (create/update/delete/purge/list/info)                                                    | `msg.payload`, Stream name, `msg.operation`, `msg.subjects` | -                                                |
 | **nats-suite-stream-consumer**  | Consumes from JetStream streams + Consumer management (create/info/delete/list/pause/resume/monitor) + Stream management (info/delete/purge) | `msg.operation`, `msg.consumer`                             | `msg.payload` (Stream messages or Consumer info) |
 
 ### KV Store (Key-Value)

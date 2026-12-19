@@ -327,12 +327,10 @@ describe('service', () => {
       inject('dnopfx', 'dnopfx', [['payload', '', 'str']]),
       // discovery modes
       node('disc', { mode: 'discover', discoveryFilter: S1 }),
-      node('legacy', { mode: 'discover', serviceName: S2 }),
       node('ping', { mode: 'ping', discoveryFilter: S1 }),
       node('stats', { mode: 'stats', discoveryFilter: S5 }),
       node('badop', { mode: 'discover' }),
       inject('disc', 'disc', [['payload', '', 'str']]),
-      inject('legacy', 'legacy', [['payload', '', 'str']]),
       inject('ping', 'ping', [['payload', '', 'str']]),
       inject('ping-s2', 'ping', [['serviceName', S2, 'str']]),
       inject('stats', 'stats', [['payload', '', 'str']]),
@@ -364,7 +362,6 @@ describe('service', () => {
         mode: 'health',
         checkOnStart: false,
         periodicCheck: false,
-        enableConnectivityTests: false,
       }),
       node('natsstats', { mode: 'nats-stats', statsType: 'server' }),
       inject('health', 'health', [['operation', 'health', 'str']]),
@@ -465,7 +462,7 @@ describe('service', () => {
     assert.equal(ep.num_requests, 3 + respondKinds.length);
   });
 
-  test('discovery modes: discover, legacy serviceName filter, ping, msg.serviceName, stats', async () => {
+  test('discovery modes: discover, ping, msg.serviceName, stats', async () => {
     const disc = await pass('disc', m => m.operation === 'discover');
     assert.equal(disc.count, 1);
     const [d] = disc.payload;
@@ -482,12 +479,6 @@ describe('service', () => {
     assert.deepEqual(
       d.endpoints.map(e => [e.name, e.subject]),
       [['process', `${S1}.process`]]
-    );
-    // A flow saved before the discoveryFilter field has only serviceName.
-    const legacy = await pass('legacy', m => m.operation === 'discover');
-    assert.deepEqual(
-      legacy.payload.map(s => s.name),
-      [S2]
     );
     const ping = await pass('ping', m => m.operation === 'ping');
     assert.deepEqual(
@@ -629,14 +620,16 @@ describe('service', () => {
 
   test('health and nats-stats modes', async () => {
     const health = await pass('health', m => m.topic === 'nats.health');
+    const p = health.payload;
     assert.deepEqual(
-      [
-        health.status,
-        health.payload.status,
-        health.payload.connection.connected,
-      ],
-      ['success', 'healthy', true]
+      [p.healthy, p.status, typeof p.rtt, p.jetstream],
+      [true, 'healthy', 'number', true]
     );
+    assert.deepEqual(p.server, {
+      name: nc.info.server_name,
+      version: nc.info.version,
+      id: nc.info.server_id,
+    });
     const conn = await pass('ns-conn', m => m.operation === 'nats-stats');
     assert.deepEqual(
       [
@@ -738,6 +731,21 @@ describe('service', () => {
       });
       await red.deploy([]);
       await noInstance(name);
+    });
+
+    test('health check answers at once when not connected', async () => {
+      await red.deploy([
+        ...base(`nats://127.0.0.1:${await deadPort()}`),
+        node('hc', { mode: 'health', checkOnStart: false }, ['dbg']),
+        inject('hc', 'hc', [['operation', 'health', 'str']]),
+      ]);
+      const started = performance.now();
+      const [{ msg }] = await Promise.all([
+        red.waitForDebug(d => d.id === 'dbg' && d.msg.topic === 'nats.health'),
+        red.inject('i-hc'),
+      ]);
+      assert.ok(performance.now() - started < 2000);
+      assert.deepEqual(msg.payload, { healthy: false, status: 'disconnected' });
     });
 
     test('close finishes within the budget against a dead port and a blackhole socket', async () => {

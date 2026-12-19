@@ -39,8 +39,16 @@ async function gotoEditor(page, nr, theme = 'light') {
   );
 }
 async function openNode(page, id) {
-  await page.evaluate(id => RED.editor.edit(RED.nodes.node(id)), id);
-  await expect(page.locator('#node-dialog-ok')).toBeVisible();
+  // Under load the editor can ignore an edit() that arrives while the import
+  // tray is still closing, so ask again until the dialog is open.
+  await expect(async () => {
+    if (!(await page.locator('#node-dialog-ok').isVisible())) {
+      await page.evaluate(id => RED.editor.edit(RED.nodes.node(id)), id);
+    }
+    await expect(page.locator('#node-dialog-ok')).toBeVisible({
+      timeout: 2000,
+    });
+  }).toPass({ timeout: 15_000 });
   await settled(page);
 }
 async function openConfig(page, type, id) {

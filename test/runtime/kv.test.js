@@ -232,6 +232,7 @@ describe('kv-get and kv-put', () => {
       'wh',
       'wd',
       'wr',
+      'nope',
     ].map(k => [k, bucketName(k)])
   );
   // Inject nodes are declared here; the tests fire them by id.
@@ -345,6 +346,13 @@ describe('kv-get and kv-put', () => {
     mNoName: I('mgmtnb', s('operation', 'bucket-create')),
     incKeys: I('inckeys'),
     incHist: I('inchist'),
+    mInfoMissing: I('mgmt', s('operation', 'bucket-info'), s('bucket', b.nope)),
+    mDeleteMissing: I(
+      'mgmt',
+      s('operation', 'bucket-delete'),
+      s('bucket', b.nope)
+    ),
+    getMissing: I('getmissing', s('key', 'k')),
     noServerPut: I('noserver-put'),
     noServerGet: I('noserver-get'),
   };
@@ -378,6 +386,10 @@ describe('kv-get and kv-put', () => {
   let startErrors;
   let initial; // events delivered when the seeded watchers start
   before(async () => {
+    // The getters only open buckets, so every bucket they read exists first.
+    await seed(b.rt);
+    await seed(b.ops);
+    await seed('settings'); // legacy example 03
     await seed(b.wm);
     await seed(b.wh);
     await seed(b.wd);
@@ -478,6 +490,7 @@ describe('kv-get and kv-put', () => {
       }),
       put('mgmt', b.mgmt, { operation: 'bucket-info', storage: 'memory' }),
       put('mgmtnb', '', {}),
+      get('getmissing', b.nope),
       get('inckeys', b.inc, { mode: 'keys' }),
       get('inchist', b.inch, {
         keyFrom: 'config',
@@ -829,6 +842,19 @@ describe('kv-get and kv-put', () => {
     ]);
   });
 
+  test('a missing bucket is BUCKET_NOT_FOUND and is never created', async () => {
+    for (const [id, src] of [
+      [step.getMissing, 'getmissing'],
+      [step.mInfoMissing, 'mgmt'],
+      [step.mDeleteMissing, 'mgmt'],
+    ])
+      assert.deepEqual(err(await caught(id, src)), [
+        `Error: Bucket not found: ${b.nope}`,
+        'BUCKET_NOT_FOUND',
+      ]);
+    await assert.rejects(async () => (await kvOf(b.nope)).status());
+  });
+
   test('incomplete history and keys', async () => {
     await fire(step.incKeys, m => m.operation === 'LIST'); // the node caches the bucket
     await (await jetstreamManager(nc)).streams.delete(`KV_${b.inc}`);
@@ -1067,12 +1093,12 @@ describe('kv lifecycle', () => {
 
   test('redeploy: a watch node restarts cleanly', async () => {
     const bucket = bucketName('redeploy');
+    const kv = await new Kvm(nc).create(bucket);
     const flow = () => flowOf(nats.url, [watcher('w1', bucket, '')]);
     await Promise.all([watching('w1'), red.deploy(flow())]);
     // The close handler waits for the watcher, so an immediate redeploy works.
     await red.deploy([]);
     await Promise.all([watching('w1'), red.deploy(flow())]);
-    const kv = await new Kvm(nc).create(bucket);
     const [seen] = await Promise.all([
       red.waitForDebug(d => d.msg.key === 'probe'),
       kv.put('probe', 'value'),
@@ -1081,6 +1107,21 @@ describe('kv lifecycle', () => {
       [seen.msg.key, seen.msg.operation, seen.msg.payload],
       ['probe', 'PUT', 'value']
     );
+  });
+
+  test('watch on a missing bucket waits, then starts when it exists', async () => {
+    const bucket = bucketName('late');
+    await Promise.all([
+      red.waitForStatus('w1', s => s.text === 'waiting for bucket'),
+      red.deploy(flowOf(nats.url, [watcher('w1', bucket, '')])),
+    ]);
+    // The retry runs every 5 s: no error was logged, it just keeps waiting.
+    const [seen] = await Promise.all([
+      red.waitForDebug(d => d.msg.key === 'late'),
+      watching('w1'),
+      (async () => (await new Kvm(nc).create(bucket)).put('late', 'value'))(),
+    ]);
+    assert.equal(seen.msg.payload, 'value');
   });
 
   test('partial redeploy: only the changed watcher restarts', async () => {

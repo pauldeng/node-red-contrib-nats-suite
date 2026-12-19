@@ -40,10 +40,6 @@
       checkOnStart: { value: true },
       periodicCheck: { value: false },
       checkInterval: { value: 30 },
-      enableConnectivityTests: { value: true },
-      latencyThreshold: { value: 100 },
-      reconnectThreshold: { value: 5 },
-      throughputThreshold: { value: 1000 },
     },
     inputs: 1,
     outputs: 1,
@@ -134,7 +130,7 @@
         $('#check-interval-row').toggle(
           mode === 'health' && $('#node-input-periodicCheck').is(':checked')
         );
-        if (['service', 'health', 'discover', 'stats', 'ping'].includes(mode)) {
+        if (['service', 'discover', 'stats', 'ping'].includes(mode)) {
           tabs.showTab('service-tab-advanced');
         } else {
           tabs.activateTab('service-tab-main');
@@ -256,26 +252,6 @@
           <input type="checkbox" id="node-input-autoStart" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Start on deploy
         </label>
       </div>
-      <div class="form-row" data-modes="health">
-        <span style="display:inline-block; width:100px"></span>
-        <label for="node-input-enableConnectivityTests" style="width:auto">
-          <input type="checkbox" id="node-input-enableConnectivityTests" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Connectivity tests
-        </label>
-      </div>
-      <div class="form-row" data-modes="health">
-        <label for="node-input-latencyThreshold"><i class="fa fa-tachometer"></i> Latency</label>
-        <input type="number" id="node-input-latencyThreshold" placeholder="100" min="10" max="1000" style="width:100px">
-        <span> ms</span>
-      </div>
-      <div class="form-row" data-modes="health">
-        <label for="node-input-reconnectThreshold"><i class="fa fa-refresh"></i> Reconnects</label>
-        <input type="number" id="node-input-reconnectThreshold" placeholder="5" min="1" max="50" style="width:100px">
-      </div>
-      <div class="form-row" data-modes="health">
-        <label for="node-input-throughputThreshold"><i class="fa fa-signal"></i> Throughput</label>
-        <input type="number" id="node-input-throughputThreshold" placeholder="1000" min="100" max="10000" style="width:100px">
-        <span> msg/s</span>
-      </div>
       <div class="form-tips" data-modes="service">
         The subject defaults to <code>service.endpoint</code>, or to the endpoint alone when a group is set.
       </div>
@@ -315,12 +291,14 @@ msg.respondError('Error message', 'ERROR_CODE');
 
 ### Health Mode
 
-Outputs health status:
+Checks that the connection is open and a ping round trip finishes in 5 seconds. Not connected answers at once.
 
-: payload.status (string) : `"healthy"`, `"warning"`, or `"unhealthy"`
-: payload.connection (object) : connection status, latency, uptime
-: payload.stats (object) : messages sent/received, throughput
-: payload.alerts (array) : threshold violations
+: payload.healthy (boolean) : true when the check passed
+: payload.status (string) : `"healthy"`, `"unhealthy"` or `"disconnected"`
+: payload.rtt (number) : round-trip time in ms (healthy only)
+: payload.server (object) : `name`, `version`, `id` of the server (healthy only)
+: payload.jetstream (boolean) : the server has JetStream enabled (healthy only)
+: payload.error (object) : `message`, `code` (unhealthy only)
 
 ### NATS Stats Mode
 
@@ -340,7 +318,7 @@ Send `msg.operation` to trigger:
 - `ping` - ping services
 - `start` - start service
 - `stop` - stop service
-- `reset` - reset the running service's stats (requests/errors/processing-time counters, both the library's own and this node's local status counters) - only valid while the service is running
+- `reset` - reset the running service's stats (the request and error counters) - only valid while the service is running
 - `health` - run health check
 - `nats-stats` - get NATS statistics (use `msg.statsType`)
 </script>

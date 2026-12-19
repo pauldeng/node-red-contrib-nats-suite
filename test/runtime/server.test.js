@@ -566,6 +566,62 @@ describe('nats-suite-server', () => {
     });
   });
 
+  describe('tls files', () => {
+    // No TLS ('none') and self-signed with a CA file ('tlsDns', 'tlsIp') are in the matrix above.
+    test('a configured TLS file that cannot be read is an explicit error: red, a reason in the log, no dial', async () => {
+      const seen = watch('s-nofile');
+      await Promise.all([
+        red.waitForStatus(
+          's-nofile',
+          s => s.fill === 'red' && s.text === 'TLS file error'
+        ),
+        red.deploy([
+          tab,
+          cfg('s-nofile', loopback(tlsOk.port), {
+            enableTLS: true,
+            tlsCaFile: path.join(tmp, 'missing-ca.pem'),
+          }),
+          pool('u-nofile', 's-nofile'),
+        ]),
+      ]);
+      const logged = await red.waitForLog(
+        /c-s-nofile\].*TLS file could not be read: .*missing-ca\.pem/,
+        { ms: 5000 }
+      );
+      assert.ok(logged, 'the reason is logged');
+      assert.ok(!seen.some(s => s.fill === 'green'), 'must never connect');
+    });
+
+    test('a broker with a publicly trusted certificate connects without a CA file (system trust)', async () => {
+      // The test CA stands in for a public CA: the child trusts it through NODE_EXTRA_CA_CERTS.
+      const saved = process.env.NODE_EXTRA_CA_CERTS;
+      process.env.NODE_EXTRA_CA_CERTS = caFile();
+      let trusting;
+      try {
+        trusting = await startNodeRed({ packageDir });
+      } finally {
+        if (saved === undefined) delete process.env.NODE_EXTRA_CA_CERTS;
+        else process.env.NODE_EXTRA_CA_CERTS = saved;
+      }
+      try {
+        await Promise.all([
+          trusting.waitForStatus(
+            's-public',
+            s => s.fill === 'green' && s.text === 'connected',
+            30_000
+          ),
+          trusting.deploy([
+            tab,
+            cfg('s-public', loopback(tlsOk.port), { enableTLS: true }),
+            pool('u-public', 's-public'),
+          ]),
+        ]);
+      } finally {
+        await trusting.stop();
+      }
+    });
+  });
+
   describe('url user info (T8)', () => {
     test('a server URL with user info is rejected at runtime: red, no dial, no secret anywhere, also after a second deploy', async () => {
       const tokenUrl = `nats://${SECRETS.urltoken}@127.0.0.1:${authToken.port}`;

@@ -6,14 +6,6 @@
       name: { value: '' },
       server: { value: '', type: 'nats-suite-server', required: true },
       bucket: { value: '' },
-      description: { value: '' },
-      history: { value: 10 },
-      maxAge: { value: 0 },
-      maxBytes: { value: 0 },
-      maxValueSize: { value: 0 },
-      compression: { value: false },
-      replicas: { value: 1 },
-      storage: { value: 'file' },
       mode: { value: 'get', required: true },
       key: { value: '' },
       keyFrom: { value: 'config' },
@@ -65,6 +57,7 @@
         const mode = $('#node-input-mode').val();
         $('.kv-get-get').toggle(mode === 'get');
         $('.kv-get-watch').toggle(mode === 'watch');
+        $('.kv-get-keys').toggle(mode === 'keys');
         $('.kv-get-parse').toggle(mode !== 'keys');
         $('#key-config-row').toggle(
           mode === 'get' && $('#node-input-keyFrom').val() === 'config'
@@ -143,6 +136,7 @@
       </div>
     </div>
     <div id="kv-get-tab-adv" style="display:none">
+      <div class="form-row kv-get-keys">No advanced options for this operation.</div>
       <div class="form-row kv-get-get">
         <input type="checkbox" id="node-input-includeHistory" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
       <label for="node-input-includeHistory" style="width: auto">Include revision history</label>
@@ -158,42 +152,6 @@
       <div class="form-row kv-get-watch">
         <label for="node-input-watchResumeFromRevision">Resume from</label>
         <input type="number" id="node-input-watchResumeFromRevision" min="0" placeholder="0 (start fresh)">
-      </div>
-      <div class="form-row form-tips">Bucket settings: used only when the bucket does not exist yet and is created.</div>
-      <div class="form-row">
-        <label for="node-input-description">Description</label>
-        <input type="text" id="node-input-description">
-      </div>
-      <div class="form-row">
-        <label for="node-input-history">History</label>
-        <input type="number" id="node-input-history" min="1" max="64">
-      </div>
-      <div class="form-row">
-        <label for="node-input-maxAge">Max age</label>
-        <input type="number" id="node-input-maxAge" min="0" style="width: 100px"> s
-      </div>
-      <div class="form-row">
-        <label for="node-input-maxBytes">Max bytes</label>
-        <input type="number" id="node-input-maxBytes" min="0">
-      </div>
-      <div class="form-row">
-        <label for="node-input-maxValueSize">Max value</label>
-        <input type="number" id="node-input-maxValueSize" min="0" style="width: 100px"> bytes
-      </div>
-      <div class="form-row">
-        <label for="node-input-storage">Storage</label>
-        <select id="node-input-storage">
-          <option value="file">File</option>
-          <option value="memory">Memory</option>
-        </select>
-      </div>
-      <div class="form-row">
-        <label for="node-input-replicas">Replicas</label>
-        <input type="number" id="node-input-replicas" min="1">
-      </div>
-      <div class="form-row">
-        <input type="checkbox" id="node-input-compression" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-      <label for="node-input-compression" style="width: auto">Compression</label>
       </div>
     </div>
   </div>
@@ -220,6 +178,8 @@ Gets values from a NATS JetStream key-value bucket, or watches it for changes.
 
 **Operation** is `get` (one value), `watch` (one message per change) or `keys` (all keys).
 
+A watch on a bucket that does not exist yet waits for it (status "waiting for bucket", retried every 5 seconds).
+
 **Pattern** is a key or a wildcard such as `config.*`; empty watches all keys.
 Separate several patterns with commas for a multi-key watch (server 2.10 or later).
 
@@ -227,7 +187,7 @@ Separate several patterns with commas for a multi-key watch (server 2.10 or late
 
 **Headers only** sends the metadata without the value. **Resume from** restarts a watcher at a remembered revision; leave 0 to start fresh.
 
-Bucket settings on the Advanced tab apply only when the bucket does not exist and is created.
+The bucket must already exist; a missing bucket is an error (`BUCKET_NOT_FOUND`). Create it with the kv put node.
 Debug logging follows the server configuration.
 
 See [NATS key-value store](https://docs.nats.io/nats-concepts/jetstream/key-value-store).

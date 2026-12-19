@@ -26,7 +26,7 @@
           const needs =
             op === 'publish' || op === 'increment'
               ? this.createOnInit
-              : ['create', 'update', 'update-subjects'].includes(op);
+              : ['create', 'update'].includes(op);
           if (String(this.mirror || '').trim()) return true; // a mirror takes no subjects
           return !needs || String(v).trim().length > 0;
         },
@@ -131,7 +131,7 @@
         const creating =
           op === 'publish' || op === 'increment'
             ? $('#node-input-createOnInit').is(':checked')
-            : ['create', 'update', 'update-subjects'].includes(op);
+            : ['create', 'update'].includes(op);
         $('.stream-pub-row').each(function () {
           const $row = $(this);
           let show = String($row.data('ops')).split(' ').includes(op);
@@ -167,7 +167,7 @@
     <div id="stream-pub-tab-props" style="display:none">
       <div
         class="form-row stream-pub-row"
-        data-ops="publish increment create update update-subjects info delete purge list batch-publish"
+        data-ops="publish increment create update info delete purge list batch-publish"
       >
         <label for="node-input-server"
           ><i class="fa fa-server"></i> Server</label
@@ -176,7 +176,7 @@
       </div>
       <div
         class="form-row stream-pub-row"
-        data-ops="publish increment create update update-subjects info delete purge list batch-publish"
+        data-ops="publish increment create update info delete purge list batch-publish"
       >
         <label for="node-input-operation"
           ><i class="fa fa-cogs"></i> Operation</label
@@ -186,7 +186,6 @@
           <option value="increment">Increment counter</option>
           <option value="create">Create stream</option>
           <option value="update">Update stream</option>
-          <option value="update-subjects">Update subjects</option>
           <option value="info">Stream info</option>
           <option value="delete">Delete stream</option>
           <option value="purge">Purge stream</option>
@@ -196,7 +195,7 @@
       </div>
       <div
         class="form-row stream-pub-row"
-        data-ops="publish increment create update update-subjects info delete purge batch-publish"
+        data-ops="publish increment create update info delete purge batch-publish"
       >
         <label for="node-input-streamName"
           ><i class="fa fa-database"></i> Stream</label
@@ -230,7 +229,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish increment create update update-subjects"
+        data-ops="publish increment create update"
       >
         <label for="node-input-subjectPattern"
           ><i class="fa fa-filter"></i> Subjects</label
@@ -243,7 +242,7 @@
       </div>
       <div
         class="form-row stream-pub-row"
-        data-ops="publish increment create update update-subjects info delete purge list batch-publish"
+        data-ops="publish increment create update info delete purge list batch-publish"
       >
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
         <input type="text" id="node-input-name" placeholder="Name" />
@@ -698,7 +697,7 @@ Publishes messages to a JetStream stream, or manages streams (create, update, in
 : cancelSchedule (object, optional) : alias for `msg.options.cancelSchedule`
 : expectLastMsgID (string, optional) : reject the publish unless the stream's last message ID matches; overrides Expect msg ID
 : expectLastSequence (number, optional) : reject the publish unless the stream's last sequence matches; overrides Expect seq
-: operation (string, optional) : `increment`, `create`, `update`, `update-subjects`, `info`, `delete`, `purge`, `list`, `batch-publish`; overrides the Operation field
+: operation (string, optional) : `increment`, `create`, `update`, `info`, `delete`, `purge`, `list`, `batch-publish`; overrides the Operation field
 : stream (string, optional) : stream name; overrides the Stream field
 : subjects (string[] | string, optional) : subjects of the stream, for create and update
 : retention, maxMessages, maxBytes, maxAge : stream limits, for create and update
@@ -720,7 +719,7 @@ Publishes messages to a JetStream stream, or manages streams (create, update, in
 
 **Create stream if missing** (publish): the node creates the stream at start and after a reconnect, with the settings on the Advanced tab. Turn it off when the stream exists.
 
-**Operations.** Create and Update use the settings on the Advanced tab. Update subjects changes only the subjects. Delete removes the stream and its messages. Purge removes the messages and keeps the stream. Batch publish sends `msg.batch` as one atomic batch: the stream needs "Allow atomic batch", the server stops an incomplete batch after 10 seconds, and a batch has at most 1000 messages and a stream at most 50 open batches. Nothing is stored unless the whole batch commits.
+**Operations.** Create and Update use the settings on the Advanced tab. To change only the subjects, send Update with `msg.subjects`. Delete removes the stream and its messages. Purge removes the messages and keeps the stream. Batch publish sends `msg.batch` as one atomic batch: the stream needs "Allow atomic batch", the server stops an incomplete batch after 10 seconds, and a batch has at most 1000 messages and a stream at most 50 open batches. Nothing is stored unless the whole batch commits.
 
 **Settings that cannot change after creation:** Retention, Storage, Max consumers, Persist mode, Deny delete, Deny purge. "Allow message TTL" and "Allow message schedules" can only be turned on. Update does not show the fixed settings.
 

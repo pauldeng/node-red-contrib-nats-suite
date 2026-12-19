@@ -22,7 +22,7 @@
 //     -> 'schedule: ...'             (jetstream.test.js schedule once / config fields / override)
 //   tracing header on and off        -> 'tracing: ...' (jetstream.test.js tracing on / off)
 //   batch-publish, atomic abort, client-side rejections -> 'batch-publish ...'
-//   create/update/update-subjects/info/list/purge/delete, Catch code/source, unknown op
+//   create/update (payload and properties)/info/list/purge/delete, Catch code/source, unknown op
 //     -> 'stream management ...'    (jetstream.test.js purge, allowDirect update; contracts.test.js Catch)
 //   close while init is pending against a dead port and a blackhole socket
 //     -> 'close ...'                (stream-publisher-close.test.js)
@@ -483,9 +483,24 @@ return msg;`,
           ['payload', JSON.stringify(payload), 'json'],
         ])
       ),
+      // update from msg properties (no payload): merged over the stream's config
       inject('op-update-subjects', 'ops', [
-        ['operation', 'update-subjects', 'str'],
+        ['operation', 'update', 'str'],
         ['subjects', `${subj('ops.a.>')}, ${subj('ops.b.>')}`, 'str'],
+        ['maxMessages', '40', 'str'],
+        ['allowAtomic', 'true', 'bool'],
+      ]),
+      // create from msg properties (no payload)
+      inject('op-create-props', 'ops', [
+        ['operation', 'create', 'str'],
+        ['stream', S('PROPS'), 'str'],
+        ['subjects', subj('props.>'), 'str'],
+        ['maxMessages', '9', 'str'],
+        ['maxAge', '1h', 'str'],
+        ['denyDelete', 'true', 'bool'],
+      ]),
+      inject('op-update-subjects-old', 'ops', [
+        ['operation', 'update-subjects', 'str'],
       ]),
       inject('op-publish', 'ops', [
         ['operation', 'publish', 'str'],
@@ -837,7 +852,7 @@ return msg;`,
       assert.equal(await count(S('PUB'), subject), 0, subject);
   });
 
-  test('stream management: create, update, update-subjects, info, list, purge, delete, errors', async () => {
+  test('stream management: create, update, info, list, purge, delete, errors', async () => {
     const op = (name, pred) =>
       fire(`op-${name}`, m => m.operation === name || pred?.(m));
     const created_ = await op('create');
@@ -863,8 +878,37 @@ return msg;`,
       ],
       ['update', true, 50, true] // allow_direct is preserved by a partial update
     );
-    const subs = await op('update-subjects');
-    assert.deepEqual(subs.payload.subjects, [subj('ops.a.>'), subj('ops.b.>')]);
+    const subs = await op('update-subjects', m => m.operation === 'update');
+    assert.deepEqual(
+      [
+        subs.payload.config.subjects,
+        subs.payload.config.max_msgs,
+        subs.payload.config.allow_atomic,
+        subs.payload.config.allow_direct,
+      ],
+      [[subj('ops.a.>'), subj('ops.b.>')], 40, true, true]
+    );
+    // create from msg properties: ints, durations and flags are mapped
+    const props = await fire(
+      'op-create-props',
+      m => m.operation === 'create' && m.payload?.stream === S('PROPS')
+    );
+    assert.deepEqual(
+      [
+        props.payload.config.max_msgs,
+        props.payload.config.max_age,
+        props.payload.config.deny_delete,
+        props.payload.config.storage,
+      ],
+      [9, 3600e9, true, 'memory']
+    );
+    await jsm.streams.delete(S('PROPS'));
+    // 1.0.1 operation dropped in 2.0.0
+    const old = await caught(
+      'op-update-subjects-old',
+      m => m.operation === 'update-subjects'
+    );
+    assert.match(old.error.message, /Unknown operation: update-subjects/);
     for (let i = 0; i < 2; i++)
       await fire('op-publish', m => m.published === true);
     const info = await op('info');

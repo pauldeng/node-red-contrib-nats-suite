@@ -343,6 +343,15 @@ describe('object-get and object-put', () => {
           ...(n === 'create' ? [['storage', 'file', 'str']] : []),
         ])
       ),
+      // a missing bucket: the getter and info/delete/seal open, never create
+      get('getmiss', `n${A}`),
+      inject('miss-get', 'getmiss', [['objectName', 'o', 'str']]),
+      ...['bucket-info', 'bucket-delete', 'seal'].map(op =>
+        inject(`miss-${op}`, 'admin', [
+          ['operation', op, 'str'],
+          ['bucket', `n${A}`, 'str'],
+        ])
+      ),
       inject('ad-put', 'admin', [
         ['payload', 'p', 'str'],
         ['objectName', 'o', 'str'],
@@ -748,6 +757,19 @@ describe('object-get and object-put', () => {
     );
   });
 
+  test('a missing bucket is BUCKET_NOT_FOUND and is never created', async () => {
+    for (const [inj, id] of [
+      ['miss-get', 'getmiss'],
+      ['miss-bucket-info', 'admin'],
+      ['miss-bucket-delete', 'admin'],
+      ['miss-seal', 'admin'],
+    ]) {
+      const caught = await fire(inj, err(id, `Bucket not found: n${A}`));
+      assert.equal(caught.error.code, 'BUCKET_NOT_FOUND');
+    }
+    await assert.rejects(objm.open(`n${A}`));
+  });
+
   test('link: same-store reads through, a link of a link and bad targets are errors, store link', async () => {
     await pass(
       'k-put',
@@ -889,6 +911,9 @@ describe('object-get and object-put', () => {
       ];
       const watching = () =>
         red.waitForStatus('n-pw', s => s.text === 'watching');
+      // The getter only opens buckets: the watched ones exist first.
+      await objm.create(W1);
+      await objm.create(W2);
       await Promise.all([watching(), red.deploy(flow(W1))]);
       // Only n-pw changes: type "nodes" restarts just that node.
       await Promise.all([watching(), red.deploy(flow(W2), 'nodes')]);

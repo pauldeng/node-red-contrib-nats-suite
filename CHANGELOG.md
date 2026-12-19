@@ -44,6 +44,23 @@ After the upgrade, a flow that contains the node shows it as an unknown type. De
 
 - `stream-consumer`: operations "Reset consumer" (server 2.14), "Get batch" and "Last for subjects" (direct get, server 2.11; required max count and per-reply timeout, one output message with an array payload).
 
+#### Changed in T10
+
+- `service` Health check now follows common practice: it checks that the connection is open and a ping round trip finishes in 5 seconds. `msg.payload` is `{healthy, status, rtt, server: {name, version, id}, jetstream}`; `status` is `healthy`, `unhealthy` (with `error`) or `disconnected` (answered at once). Removed: `msg.status`, the connectivity self-test, throughput (it was wrong), `summary`, the alerts and the latency/reconnect/throughput threshold options.
+- `service`: a flow saved before the Discovery filter field existed no longer falls back to `serviceName` for the filter.
+- `server`: a configured TLS file (CA, certificate, key) that cannot be read is now a connect error: red status "TLS file error" and a log error with the reason; the node does not dial. Before, a missing file was skipped and the connection went out without it. No CA file still means the system trust store.
+- `server`: the connection-time warning ("taking longer than expected") is gone; the failure reason is still logged once. The server node no longer keeps uptime, last-connected or last-disconnected values in its status events (only `reconnectAttempts`).
+- `server-pool`: removed "Reconnect after set" and `msg.reconnectAfterSet`. nats.js 3.5.0 already moves the connection when the current server leaves the list; a list that keeps the current server leaves the connection alone.
+- `publish`: removed "Publish on timeout" (`requestFallbackToPublish`, was on by default) and `msg.fallback`/`msg.fallbackReason`. A request timeout is now always an error (`TIMEOUT`; no responders keeps its error); the message is no longer published anyway. A 1.0.1 flow with the option keeps working, the option is ignored.
+- `publish`, `subscribe`: the connection-time warning, the "Subscribed to" duplicate and most debug lines are gone; `_requestReplyProcessed` / `_requestManyProcessed` are no longer set on messages; a dynamic `subscribe` input no longer checks `isClosed()` a second time.
+- `stream-publisher`: removed the `update-subjects` operation (and its editor option). Use `update` with `msg.subjects`; a 1.0.1 flow that still has `update-subjects` gets the error "Unknown operation: update-subjects". Create, Update and "Create stream if missing" now read stream settings through one shared table. "Create stream if missing" now also honors the Discard setting (it always used `old` before). Debug log lines that only restated the next step are gone.
+- `stream-consumer`: the pending-count status now updates on every consumed message (it was skipped when the text was unchanged) and returns to "running" 2 s after the last one. Unused stream `info`/`delete` branches and most debug lines are gone.
+- `kv get`, `object get`: they only open an existing bucket. A missing bucket is now an error (`BUCKET_NOT_FOUND`, "Bucket not found: name"); before, the getter created it. The bucket settings (description, history, max age, max bytes, max value size, storage, replicas, compression) are removed from both nodes and their editors; the old values in a saved flow are ignored. Create buckets with `kv put` / `object put` (`bucket-create` or a put).
+- `kv put`, `object put`: `bucket-info`, `bucket-delete` and `seal` on a missing bucket no longer create it first (then delete it); they fail with `BUCKET_NOT_FOUND`.
+- `nats publish` request: no responders now fails with `msg.error.code` `NO_RESPONDERS` (was `REQUEST_FAILED`).
+- `object get`: the Advanced tab is gone (it held only the bucket settings).
+- `kv get`, `object get` watch: a watch on a missing bucket shows a yellow "waiting for bucket" status and retries every 5 s until the bucket exists (no error); the shipped KV and object-store examples create their bucket with an inject on deploy.
+
 ### 1.0.1 – Release and CI hardening
 
 - Fixed CI's embedded NATS server startup on clean runners.

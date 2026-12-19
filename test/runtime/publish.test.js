@@ -22,7 +22,8 @@
 //                                      the order of the two is not asserted: it is not contractual)
 //   request: reply parsed, auto-reply service end to end, plain reply, no responders
 //                                   -> 'request: ...' (pub: request, auto-reply)
-//   request timeout, fallback on/off-> 'request timeout: ...' (pub: timeout x2)
+//   request timeout is always an error, a legacy requestFallbackToPublish is ignored
+//                                   -> 'request timeout: ...' (pub: timeout)
 //   request-many: timer/count/stall/sentinel, hard maxWait, R68 legacy requestManyStall,
 //     msg overrides, falsy maxWait, invalid maxWait, silent responder, no responders, reply headers
 //                                   -> 'request-many: ...' (pub: requestMany x4, up: requestMany)
@@ -151,7 +152,6 @@ describe('nats-suite-publish', () => {
     datapointid: '',
     enableTopicOverride: false,
     requestTimeout: 5000,
-    requestFallbackToPublish: true,
     enableAutoReply: false,
     enableHeaders: false,
     headers: '',
@@ -322,7 +322,7 @@ describe('nats-suite-publish', () => {
         m.respond('with-headers', { headers: h });
       });
       // Interest without any reply: the timeout and window paths.
-      for (const n of ['req.silent', 'req.silent2', 'rm.silent', 'rm.silent2'])
+      for (const n of ['req.silent', 'rm.silent', 'rm.silent2'])
         subs.push(nc.subscribe(S(n)));
       await nc.flush();
 
@@ -528,15 +528,9 @@ return ${JSON.stringify(formats)}.map(f => Object.keys(vals).map(k => ({ payload
           mode: 'request',
           datapointid: S('req.silent'),
           requestTimeout: 500,
-          requestFallbackToPublish: false,
+          requestFallbackToPublish: true, // a 1.0.1 flow: ignored since 2.0.0
         }),
-        pub('rq-fb', {
-          mode: 'request',
-          datapointid: S('req.silent2'),
-          requestTimeout: 500,
-          requestFallbackToPublish: true,
-        }),
-        ...['plain', 'svc', 'none', 'nofb', 'fb'].map(k =>
+        ...['plain', 'svc', 'none', 'nofb'].map(k =>
           inject(`rq-${k}`, `rq-${k}`, [
             ['payload', k === 'svc' ? 'q' : `rq-${k}`, 'str'],
             ['tag', `rq-${k}`, 'str'],
@@ -851,10 +845,9 @@ return ${JSON.stringify(formats)}.map(f => Object.keys(vals).map(k => ({ payload
       // The service published once, after the function ran: the reply is the processed msg.
       assert.deepEqual([svc.payload, svc.error], [{ handled: 'q' }, undefined]);
       assert.equal(typeof svc.subject, 'string');
-      // BUG(T5): nats.js 3 errors carry no `code`, so a missing responder reports the generic code.
       assert.deepEqual(
         [none.error.code, none.error.message],
-        ['REQUEST_FAILED', `no responders: '${S('nobody')}'`]
+        ['NO_RESPONDERS', `no responders: '${S('nobody')}'`]
       );
       assert.equal(none.fallback, undefined);
       // D20 in request mode: every variant reaches the responder on S('plain')
@@ -873,46 +866,27 @@ return ${JSON.stringify(formats)}.map(f => Object.keys(vals).map(k => ({ payload
       );
     });
 
-    test('request timeout: TIMEOUT without fallback; with fallback the request is published again', async () => {
-      const subNo = nc.subscribe(S('req.silent'));
-      const subFb = nc.subscribe(S('req.silent2'));
+    test('request timeout: always TIMEOUT, never a fallback publish (even for a legacy flag)', async () => {
+      const sub = nc.subscribe(S('req.silent'));
       await nc.flush();
-      // Status waiters exist before the injects.
-      const noStatus = red.waitForStatus(
+      const status = red.waitForStatus(
         'n-rq-nofb',
         s => s.fill === 'yellow' && /timeout/.test(s.text)
       );
-      const fbStatus = red.waitForStatus(
-        'n-rq-fb',
-        s => s.fill === 'green' && s.text === 'fallback publish'
-      );
-      const outNo = fire('rq-nofb', m => m.tag === 'rq-nofb');
-      const outFb = fire('rq-fb', m => m.tag === 'rq-fb');
-      const [no, fb, seenNo, seenFb] = await Promise.all([
-        outNo,
-        outFb,
-        observe(subNo, 1, outNo),
-        observe(subFb, 2, outFb),
-        noStatus,
-        fbStatus,
+      const out = fire('rq-nofb', m => m.tag === 'rq-nofb');
+      const [res, seen] = await Promise.all([
+        out,
+        observe(sub, 1, out),
+        status,
       ]);
       assert.deepEqual(
-        [no.error.code, no.fallback, fb.fallback, fb.fallbackReason, fb.error],
-        ['TIMEOUT', undefined, 'publish', 'request_timeout', undefined]
+        [res.error.code, res.fallback, res.fallbackReason],
+        ['TIMEOUT', undefined, undefined]
       );
-      // Without fallback: only the request. With fallback: the request, then the plain publish.
+      // Only the request itself reached the subject.
       assert.deepEqual(
-        [
-          seenNo.map(m => [Boolean(m.reply), m.string()]),
-          seenFb.map(m => [Boolean(m.reply), m.string()]),
-        ],
-        [
-          [[true, 'rq-nofb']],
-          [
-            [true, 'rq-fb'],
-            [false, 'rq-fb'],
-          ],
-        ]
+        seen.map(m => [Boolean(m.reply), m.string()]),
+        [[true, 'rq-nofb']]
       );
     });
 

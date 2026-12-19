@@ -10,7 +10,6 @@
       datapointid: { value: '' },
       enableTopicOverride: { value: false },
       requestTimeout: { value: 5000 },
-      requestFallbackToPublish: { value: true },
       enableAutoReply: { value: false },
       enableHeaders: { value: false },
       headers: { value: '' },
@@ -167,16 +166,6 @@
         />
         ms
       </div>
-      <div class="form-row nats-pub-request">
-        <input
-          type="checkbox"
-          id="node-input-requestFallbackToPublish"
-          style="display:inline-block; width:auto; margin-left:105px; vertical-align:top;"
-        />
-        <label for="node-input-requestFallbackToPublish" style="width:auto;"
-          >Publish on timeout</label
-        >
-      </div>
       <div class="form-row nats-pub-many">
         <label for="node-input-requestManyStrategy"
           ><i class="fa fa-sitemap"></i> Strategy</label
@@ -319,7 +308,7 @@ Publishes a message to a NATS subject, replies to a request, or sends a request 
 
 ### Details
 
-**Mode.** _Publish_ sends the message and has no output. _Request_ sends a request and waits for one reply; "Publish on timeout" sends it as a plain publish when no reply comes. _Request many_ sends one request and gathers replies into a single message. _Reply_ publishes to `msg._reply`; with _Auto-reply_ the incoming message goes to the output, and the message you wire back to this node's input is sent as the reply.
+**Mode.** _Publish_ sends the message and has no output. _Request_ sends a request and waits for one reply; no reply in time fails with `TIMEOUT`. _Request many_ sends one request and gathers replies into a single message. _Reply_ publishes to `msg._reply`; with _Auto-reply_ the incoming message goes to the output, and the message you wire back to this node's input is sent as the reply.
 
 **Format.** _JSON_ stringifies objects, _String_ sends the payload as is, _Buffer_ sends binary data.
 

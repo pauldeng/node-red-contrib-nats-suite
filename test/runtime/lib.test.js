@@ -19,10 +19,13 @@ const {
   hasUserInfo,
   stripUserInfo,
 } = require('../../lib/connect');
-const { fromNats, toNats } = require('../../lib/headers');
+const { fromNats, toNats, withTrace, objInfo } = require('../../lib/headers');
 const { capInt } = require('../../lib/limits');
 const { headers: natsHeaders } = require('@nats-io/nats-core');
-const { attachStatus } = require('../../lib/status');
+const { attachStatus, flash } = require('../../lib/status');
+const { kvOptions, objectOptions, openBucket } = require('../../lib/bucket');
+const { createWatcher } = require('../../lib/watch');
+const { pick } = require('../../lib/source');
 const { toPayload, fromMsg } = require('../../lib/payload');
 const { parseDuration, parseSize } = require('../../lib/duration');
 const { checkSubject } = require('../../lib/subject');
@@ -122,12 +125,12 @@ function fakeServerConfig() {
   };
 }
 
-test('attachStatus: default paint for connected/disconnected/connecting, both string and object status forms', () => {
+test('attachStatus: default paint for connected/disconnected/connecting, object status form', () => {
   const node = fakeNode();
   const cfg = fakeServerConfig();
   attachStatus(node, cfg);
 
-  cfg.emit('connected');
+  cfg.emit({ status: 'connected' });
   assert.deepEqual(node.statuses.at(-1), {
     fill: 'green',
     shape: 'dot',
@@ -141,7 +144,7 @@ test('attachStatus: default paint for connected/disconnected/connecting, both st
     text: 'disconnected',
   });
 
-  cfg.emit('connecting');
+  cfg.emit({ status: 'connecting' });
   assert.deepEqual(node.statuses.at(-1), {
     fill: 'yellow',
     shape: 'ring',
@@ -153,7 +156,7 @@ test('attachStatus: unrecognized status is silently ignored (no paint, no throw)
   const node = fakeNode();
   const cfg = fakeServerConfig();
   attachStatus(node, cfg);
-  cfg.emit('slowConsumer');
+  cfg.emit({ status: 'slowConsumer' });
   assert.equal(node.statuses.length, 0);
 });
 
@@ -174,7 +177,7 @@ test('attachStatus: a per-state handler overrides the default paint entirely', (
   );
 
   // States without a handler still fall back to the default paint.
-  cfg.emit('disconnected');
+  cfg.emit({ status: 'disconnected' });
   assert.deepEqual(node.statuses.at(-1), {
     fill: 'red',
     shape: 'ring',
@@ -398,4 +401,221 @@ test('capInt: caps a number, keeps a smaller one, NaN stays NaN', () => {
     [capInt('99999999', 60000), capInt(5, 60000), capInt('x', 60000)],
     [60000, 5, NaN]
   );
+});
+
+test('withTrace / objInfo: trace header is added or skipped; info headers become a plain object', () => {
+  assert.equal(withTrace(undefined, ''), undefined);
+  const h = withTrace(undefined, 'trace.dest');
+  assert.equal(h.get('Nats-Trace-Dest'), 'trace.dest');
+  const own = natsHeaders();
+  own.set('a', '1');
+  assert.equal(withTrace(own, 'x'), own);
+  assert.equal(own.get('Nats-Trace-Dest'), 'x');
+  assert.deepEqual(objInfo({ name: 'n', headers: own }).headers, {
+    a: '1',
+    'Nats-Trace-Dest': 'x',
+  });
+});
+
+test('pick: reads the field from config, msg (first non-null name), topic or payload', () => {
+  const cfg = { key: 'c' };
+  const msg = { key: 'm', name: 'n', topic: 't', payload: 'p' };
+  assert.equal(pick('config', msg, cfg, { config: 'key' }), 'c');
+  assert.equal(pick('msg', msg, cfg, { config: 'key' }), 'm');
+  assert.equal(
+    pick('msg', { name: 'n' }, cfg, { msg: ['objectName', 'name'] }),
+    'n'
+  );
+  assert.equal(pick('topic', msg, cfg, {}), 't');
+  assert.equal(pick('payload', msg, cfg, {}), 'p');
+  assert.equal(pick('nope', msg, cfg, {}), undefined);
+});
+
+test('kvOptions / objectOptions: msg wins when not null, 0 and NaN are unset, unit conversion', () => {
+  const node = {
+    history: 5,
+    maxAge: 10,
+    maxBytes: 0,
+    storage: 'file',
+    compression: false,
+  };
+  assert.deepEqual(kvOptions(node), {
+    history: 5,
+    ttl: 10000,
+    compression: false,
+    storage: 'file',
+  });
+  assert.deepEqual(
+    kvOptions(node, {
+      history: '3',
+      maxAge: 0,
+      storage: 'memory',
+      replicas: null,
+    }),
+    {
+      history: 3,
+      ttl: 0,
+      compression: false,
+      storage: 'memory',
+    }
+  );
+  assert.deepEqual(
+    objectOptions(
+      { maxAge: 2, description: '', replicas: 3 },
+      { maxBytes: '99' }
+    ),
+    {
+      max_bytes: 99,
+      ttl: 2e9,
+      storage: 'file',
+      replicas: 3,
+    }
+  );
+});
+
+test('openBucket: returns the store, maps not-found to BUCKET_NOT_FOUND, rethrows others', async () => {
+  const store = { status: async () => ({}) };
+  assert.equal(await openBucket({ open: async () => store }, 'b'), store);
+  const lazy = {
+    open: async () => ({
+      status: async () => {
+        throw Object.assign(new Error('stream not found'), { code: 10059 });
+      },
+    }),
+  };
+  await assert.rejects(openBucket(lazy, 'b'), {
+    code: 'BUCKET_NOT_FOUND',
+    message: 'Bucket not found: b',
+  });
+  const eager = {
+    open: async () => {
+      throw new Error('object store not found');
+    },
+  };
+  await assert.rejects(openBucket(eager, 'b'), { code: 'BUCKET_NOT_FOUND' });
+  await assert.rejects(
+    openBucket(
+      {
+        open: async () => {
+          throw new Error('timeout');
+        },
+      },
+      'b'
+    ),
+    { message: 'timeout' }
+  );
+});
+
+test('flash: shows, restores after ms, a new flash replaces the old, close clears the timer', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const node = fakeNode();
+  flash(node, { text: 'a' }, 20, { text: 'back' });
+  flash(node, { text: 'b' }, 20, () => ({ text: 'back2' }));
+  assert.deepEqual(
+    node.statuses.map(s => s.text),
+    ['a', 'b']
+  );
+  t.mock.timers.tick(20);
+  assert.deepEqual(
+    node.statuses.map(s => s.text),
+    ['a', 'b', 'back2']
+  );
+  flash(node, { text: 'c' }, 20, () => false);
+  t.mock.timers.tick(20);
+  assert.equal(node.statuses.at(-1).text, 'c');
+  flash(node, { text: 'd' }, 20, { text: 'never' });
+  node.handlers.close();
+  t.mock.timers.tick(20);
+  assert.equal(node.statuses.at(-1).text, 'd');
+});
+
+test('createWatcher: sends each entry, is idempotent, stop ends it, close during open never watches', async () => {
+  const mkNode = () =>
+    Object.assign(fakeNode(), {
+      sent: [],
+      gotMsg: Promise.withResolvers(),
+      gotErr: Promise.withResolvers(),
+      send(m) {
+        this.sent.push(m);
+        this.gotMsg.resolve();
+      },
+      error(e) {
+        this.errors.push(e);
+        this.gotErr.resolve();
+      },
+    });
+  const mkSource = () => {
+    const q = [];
+    let wake = Promise.withResolvers();
+    let done = false;
+    return {
+      push(v) {
+        q.push(v);
+        wake.resolve();
+      },
+      stop: async () => {
+        done = true;
+        wake.resolve();
+      },
+      async *[Symbol.asyncIterator]() {
+        while (!done) {
+          if (q.length) yield q.shift();
+          else {
+            await wake.promise;
+            wake = Promise.withResolvers();
+          }
+        }
+      },
+    };
+  };
+  const node = mkNode();
+  const src = mkSource();
+  let opens = 0;
+  const w = createWatcher(node, {
+    open: async () => (opens++, src),
+    toMsg: e => ({ payload: e }),
+    label: e => `E:${e}`,
+  });
+  await Promise.all([w.start(), w.start()]);
+  await w.start();
+  assert.equal(opens, 1);
+  assert.equal(w.isWatching(), true);
+  src.push('x');
+  await node.gotMsg.promise;
+  assert.deepEqual(node.sent, [{ payload: 'x' }]);
+  assert.equal(node.statuses.at(-1).text, 'E:x');
+  await w.close();
+  assert.equal(w.isWatching(), false);
+  assert.equal(node.errors.length, 0);
+  node.handlers.close();
+
+  const node2 = mkNode();
+  const src2 = mkSource();
+  const w2 = createWatcher(node2, {
+    open: async () => src2,
+    toMsg: e => e,
+    label: String,
+  });
+  const started = w2.start();
+  await w2.close();
+  await started;
+  assert.equal(w2.isWatching(), false);
+
+  const node3 = mkNode();
+  const w3 = createWatcher(node3, {
+    open: async () => ({
+      stop: async () => {},
+      async *[Symbol.asyncIterator]() {
+        yield* [];
+        throw new Error('boom');
+      },
+    }),
+    toMsg: e => e,
+    label: String,
+  });
+  await w3.start();
+  await node3.gotErr.promise;
+  assert.equal(w3.isWatching(), false);
+  assert.match(node3.errors[0], /boom/);
+  assert.equal(node3.statuses.at(-1).text, 'watch error');
 });

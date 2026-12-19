@@ -91,7 +91,6 @@ const NODES = [
         name: 'Pool',
         server: 'srv1',
         operation: 'set-servers',
-        reconnectAfterSet: true,
         wires: [[]],
       },
     ],

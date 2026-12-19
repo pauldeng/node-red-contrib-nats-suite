@@ -3,9 +3,13 @@
 const { Kvm } = require('@nats-io/kv');
 const { JetStreamApiCodes, JetStreamApiError } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
-const { attachStatus } = require('../lib/status');
+const { attachStatus, flash } = require('../lib/status');
+const { kvOptions, openBucket } = require('../lib/bucket');
+const { pick } = require('../lib/source');
 
+// eslint-disable-next-line max-lines-per-function -- module wrapper (D17 exempt)
 module.exports = function (RED) {
+  // eslint-disable-next-line max-lines-per-function -- node constructor (D17 exempt)
   function NatsKvPutNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -27,175 +31,91 @@ module.exports = function (RED) {
     this.bucketMarkerTTL = parseInt(config.bucketMarkerTTL) || 0;
 
     let kvStore = null;
-    let statusTimer = null;
-    const isDebug = this.serverConfig.debug || false;
+    const CONNECTED = { fill: 'green', shape: 'dot', text: 'connected' };
+    const ok = text => ({ fill: 'green', shape: 'dot', text });
 
-    // Helper: Get or create KV bucket. Kvm#create() is create-or-open (a
-    // no-op if the bucket already exists), so it replaces the old
-    // try-bare-open-then-create-with-options fallback outright.
+    // Get or create the configured bucket (Kvm#create is create-or-open).
     const getKVBucket = async () => {
       if (kvStore) return kvStore;
-
       const nc = await node.serverConfig.getConnection();
-      const createOptions = {
-        history: node.history,
-        ttl: node.maxAge * 1000,
-        max_bytes: node.maxBytes || undefined,
-        maxValueSize: node.maxValueSize || undefined,
-        compression: node.compression,
-        replicas: node.replicas,
-        storage: node.storage === 'memory' ? 'memory' : 'file',
-        markerTTL: node.bucketMarkerTTL || undefined,
-      };
-
-      Object.keys(createOptions).forEach(key => {
-        if (createOptions[key] === undefined) delete createOptions[key];
-      });
-
-      kvStore = await new Kvm(nc).create(node.bucket, createOptions);
+      kvStore = await new Kvm(nc).create(node.bucket, kvOptions(node));
       return kvStore;
     };
 
-    // Helper: Stringify value if needed
-    const prepareValue = value => {
-      if (config.stringifyJSON && typeof value === 'object') {
-        return JSON.stringify(value);
+    const prepareValue = value =>
+      config.stringifyJSON && typeof value === 'object'
+        ? JSON.stringify(value)
+        : String(value);
+
+    const resolveValue = msg => {
+      const value = pick(config.valueFrom, msg, config, {
+        config: 'value',
+        msg: 'value',
+      });
+      if (value === undefined || value === null) {
+        throw new Error('No value specified');
       }
-      return String(value);
+      return prepareValue(value);
     };
 
-    // Bucket Management Operations. Returns null on success, or the error
-    // to report via done(err) - the caller sends msg itself in both cases.
-    const performBucketOperation = async (msg, send) => {
+    // Bucket operations. Each returns { payload, status } (or sets msg fields
+    // itself for bucket-list). info/delete OPEN the bucket: a missing one is
+    // BUCKET_NOT_FOUND, never created.
+    const BUCKET_OPS = {
+      'bucket-create': async (kvm, name, msg) => {
+        await kvm.create(name, kvOptions(node, msg));
+        return {
+          payload: { operation: 'bucket-create', bucket: name, success: true },
+          status: `created: ${name}`,
+        };
+      },
+      'bucket-info': async (kvm, name) => {
+        const status = await (await openBucket(kvm, name)).status();
+        return {
+          payload: {
+            operation: 'bucket-info',
+            bucket: name,
+            values: status.values || 0,
+            bytes: status.size || 0,
+            markerTTL: status.markerTTL || 0,
+          },
+          status: name,
+        };
+      },
+      'bucket-delete': async (kvm, name) => {
+        await (await openBucket(kvm, name)).destroy();
+        return {
+          payload: { operation: 'bucket-delete', bucket: name, success: true },
+          status: `deleted: ${name}`,
+        };
+      },
+      'bucket-list': async (kvm, name, msg) => {
+        const buckets = [];
+        for await (const status of kvm.list()) {
+          buckets.push({
+            name: status.bucket,
+            values: status.values || 0,
+            bytes: status.size || 0,
+          });
+        }
+        msg.operation = 'bucket-list';
+        msg.count = buckets.length;
+        return { payload: buckets, status: `${buckets.length} buckets` };
+      },
+    };
+
+    // Returns null on success, or the error to report via done(err); the
+    // caller sends msg in both cases.
+    const performBucketOperation = async (operation, msg, send) => {
       try {
-        const nc = await node.serverConfig.getConnection();
-        const kvm = new Kvm(nc);
-
-        const operation = msg.operation || config.operation || 'put';
+        const kvm = new Kvm(await node.serverConfig.getConnection());
         const bucketName = msg.bucket || node.bucket || '';
-
         if (!bucketName && operation !== 'bucket-list') {
           return new Error('Bucket name required for operation');
         }
-
-        switch (operation) {
-          case 'bucket-create': {
-            const createOptions = {
-              history:
-                msg.history !== undefined && msg.history !== null
-                  ? parseInt(msg.history, 10)
-                  : (node.history ?? 10),
-              ttl:
-                msg.maxAge !== undefined && msg.maxAge !== null
-                  ? parseInt(msg.maxAge, 10) * 1000
-                  : node.maxAge !== undefined && node.maxAge !== null
-                    ? node.maxAge * 1000
-                    : undefined,
-              max_bytes:
-                msg.maxBytes !== undefined && msg.maxBytes !== null
-                  ? parseInt(msg.maxBytes, 10)
-                  : node.maxBytes !== undefined && node.maxBytes !== null
-                    ? node.maxBytes
-                    : undefined,
-              maxValueSize:
-                msg.maxValueSize !== undefined && msg.maxValueSize !== null
-                  ? parseInt(msg.maxValueSize, 10)
-                  : node.maxValueSize !== undefined &&
-                      node.maxValueSize !== null
-                    ? node.maxValueSize
-                    : undefined,
-              compression:
-                msg.compression !== undefined
-                  ? !!msg.compression
-                  : node.compression,
-              replicas:
-                msg.replicas !== undefined && msg.replicas !== null
-                  ? parseInt(msg.replicas, 10)
-                  : (node.replicas ?? 1),
-              storage:
-                (msg.storage || node.storage) === 'memory' ? 'memory' : 'file',
-              markerTTL:
-                msg.bucketMarkerTTL !== undefined &&
-                msg.bucketMarkerTTL !== null
-                  ? parseInt(msg.bucketMarkerTTL, 10)
-                  : node.bucketMarkerTTL !== undefined &&
-                      node.bucketMarkerTTL !== null
-                    ? node.bucketMarkerTTL
-                    : undefined,
-            };
-
-            Object.keys(createOptions).forEach(key => {
-              if (createOptions[key] === undefined) delete createOptions[key];
-            });
-
-            await kvm.create(bucketName, createOptions);
-            msg.payload = {
-              operation: 'bucket-create',
-              bucket: bucketName,
-              success: true,
-            };
-            node.status({
-              fill: 'green',
-              shape: 'dot',
-              text: `created: ${bucketName}`,
-            });
-            break;
-          }
-
-          case 'bucket-info': {
-            const kv = await kvm.create(bucketName);
-            const status = await kv.status();
-            msg.payload = {
-              operation: 'bucket-info',
-              bucket: bucketName,
-              values: status.values || 0,
-              bytes: status.size || 0,
-              markerTTL: status.markerTTL || 0,
-            };
-            node.status({ fill: 'green', shape: 'dot', text: bucketName });
-            break;
-          }
-
-          case 'bucket-delete': {
-            const kv = await kvm.create(bucketName);
-            await kv.destroy();
-            msg.payload = {
-              operation: 'bucket-delete',
-              bucket: bucketName,
-              success: true,
-            };
-            node.status({
-              fill: 'green',
-              shape: 'dot',
-              text: `deleted: ${bucketName}`,
-            });
-            break;
-          }
-
-          case 'bucket-list': {
-            const buckets = [];
-            for await (const status of kvm.list()) {
-              buckets.push({
-                name: status.bucket,
-                values: status.values || 0,
-                bytes: status.size || 0,
-              });
-            }
-            msg.payload = buckets;
-            msg.operation = 'bucket-list';
-            msg.count = buckets.length;
-            node.status({
-              fill: 'green',
-              shape: 'dot',
-              text: `${buckets.length} buckets`,
-            });
-            break;
-          }
-
-          default:
-            return new Error(`Unknown bucket operation: ${operation}`);
-        }
-
+        const result = await BUCKET_OPS[operation](kvm, bucketName, msg);
+        msg.payload = result.payload;
+        node.status(ok(result.status));
         send(msg);
         return null;
       } catch (err) {
@@ -206,283 +126,115 @@ module.exports = function (RED) {
       }
     };
 
+    // An error whose red status is already painted: the catch keeps it.
+    const fail = (text, message) => {
+      node.status({ fill: 'red', shape: 'ring', text });
+      return Object.assign(new Error(message), { painted: true });
+    };
+
+    const isExistsError = err =>
+      err instanceof JetStreamApiError &&
+      [
+        JetStreamApiCodes.StreamWrongLastSequence,
+        JetStreamApiCodes.StreamWrongLastSequenceUnknown,
+      ].includes(err.code);
+
+    // Key operations: each returns the status text and fills msg.
+    // TTL is bucket-level only; NATS KV has no per-key TTL.
+    const KEY_OPS = {
+      put: async (kv, key, msg) => {
+        msg.revision = await kv.put(key, resolveValue(msg));
+        msg.operation = 'PUT';
+        return { status: ok(`put: ${key}`) };
+      },
+      // markerTTL here is a per-create Go duration string ("10s"), not the
+      // bucket-level millisecond markerTTL (which must be non-zero first).
+      create: async (kv, key, msg) => {
+        const value = resolveValue(msg);
+        const markerTTL = msg.markerTTL || config.createMarkerTTL || undefined;
+        try {
+          msg.revision = await kv.create(key, value, markerTTL);
+        } catch (err) {
+          if (!isExistsError(err)) throw err;
+          throw fail('already exists', `Key already exists: ${key}`);
+        }
+        msg.operation = 'PUT';
+        msg._created = true;
+        return { status: ok(`created: ${key}`) };
+      },
+      update: async (kv, key, msg) => {
+        const value = resolveValue(msg);
+        const current = await kv.get(key);
+        if (!current) {
+          throw fail('not found', `Key does not exist: ${key}`);
+        }
+        msg.revision = await kv.update(key, value, current.revision);
+        msg.operation = 'PUT';
+        msg._updated = true;
+        return { status: ok(`updated: ${key}`) };
+      },
+      // Soft delete (marker) / hard delete (all revisions).
+      delete: async (kv, key, msg) => {
+        await kv.delete(key);
+        msg.operation = 'DEL';
+        msg._deleted = true;
+        return {
+          status: { fill: 'blue', shape: 'dot', text: `deleted: ${key}` },
+        };
+      },
+      purge: async (kv, key, msg) => {
+        await kv.purge(key);
+        msg.operation = 'PURGE';
+        msg._purged = true;
+        return {
+          status: { fill: 'blue', shape: 'dot', text: `purged: ${key}` },
+        };
+      },
+    };
+
     // Register with connection pool
     this.serverConfig.registerConnectionUser(node.id);
 
     const detachStatus = attachStatus(node, this.serverConfig, {
-      connected: () => {
-        node.status({ fill: 'green', shape: 'dot', text: 'connected' });
-      },
+      connected: () => node.status(CONNECTED),
     });
 
-    // Input handler
     node.on('input', async function (msg, send, done) {
       try {
-        // Check if this is a bucket management operation
         const operation = msg.operation || config.operation || 'put';
 
-        if (
-          [
-            'bucket-create',
-            'bucket-info',
-            'bucket-delete',
-            'bucket-list',
-          ].includes(operation)
-        ) {
-          done(await performBucketOperation(msg, send));
+        if (Object.hasOwn(BUCKET_OPS, operation)) {
+          done(await performBucketOperation(operation, msg, send));
           return;
         }
 
-        // Determine key
-        let key;
-        if (config.keyFrom === 'config') {
-          key = config.key;
-        } else if (config.keyFrom === 'msg') {
-          key = msg.key;
-        } else if (config.keyFrom === 'topic') {
-          key = msg.topic;
-        }
-
+        const key = pick(config.keyFrom, msg, config, {
+          config: 'key',
+          msg: 'key',
+        });
         if (!key) {
-          node.status({ fill: 'red', shape: 'ring', text: 'no key' });
-          done(new Error('No key specified'));
-          return;
+          throw fail('no key', 'No key specified');
         }
 
+        const keyOp = Object.hasOwn(KEY_OPS, operation) && KEY_OPS[operation];
         const kv = await getKVBucket();
+        if (!keyOp) throw new Error(`Unknown operation: ${operation}`);
 
-        // Debug logging for operation
-        if (isDebug) {
-          node.log(
-            `[KV PUT] Operation: ${operation.toUpperCase()}, Key: ${key}, Bucket: ${node.bucket}`
-          );
-        }
-
-        // Perform operation - use msg.operation if provided, otherwise config.operation
-        const op = operation;
-        switch (op) {
-          case 'put': {
-            // Determine value
-            let value;
-            if (config.valueFrom === 'payload') {
-              value = msg.payload;
-            } else if (config.valueFrom === 'config') {
-              value = config.value;
-            } else if (config.valueFrom === 'msg') {
-              value = msg.value;
-            }
-
-            if (value === undefined || value === null) {
-              done(new Error('No value specified'));
-              return;
-            }
-
-            const preparedValue = prepareValue(value);
-
-            // Note: TTL is only supported at bucket level, not per-key
-            // Individual key TTL is not supported by NATS KV Store
-            const revision = await kv.put(key, preparedValue);
-
-            if (isDebug) {
-              node.log(
-                `[KV PUT] PUT successful - Key: ${key}, Revision: ${revision}`
-              );
-            }
-
-            msg.revision = revision;
-            msg.operation = 'PUT';
-            msg.key = key;
-            msg.bucket = node.bucket;
-
-            send(msg);
-            node.status({ fill: 'green', shape: 'dot', text: `put: ${key}` });
-            break;
-          }
-
-          case 'create': {
-            // Create only if key doesn't exist
-            let value;
-            if (config.valueFrom === 'payload') {
-              value = msg.payload;
-            } else if (config.valueFrom === 'config') {
-              value = config.value;
-            } else if (config.valueFrom === 'msg') {
-              value = msg.value;
-            }
-
-            if (value === undefined || value === null) {
-              done(new Error('No value specified'));
-              return;
-            }
-
-            const preparedValue = prepareValue(value);
-
-            // markerTTL here is a per-create-call Go duration string
-            // ("10s"/"1m"/"1h") - a different thing from the bucket-level
-            // markerTTL (a plain millisecond number set at bucket creation,
-            // which must be non-zero first or the server rejects this with
-            // "per-message TTL is disabled", confirmed against a real broker).
-            const markerTTL =
-              msg.markerTTL || config.createMarkerTTL || undefined;
-
-            try {
-              const revision = await kv.create(key, preparedValue, markerTTL);
-
-              if (isDebug) {
-                node.log(
-                  `[KV PUT] CREATE successful - Key: ${key}, Revision: ${revision}`
-                );
-              }
-
-              msg.revision = revision;
-              msg.operation = 'PUT';
-              msg.key = key;
-              msg.bucket = node.bucket;
-              msg._created = true;
-
-              send(msg);
-              node.status({
-                fill: 'green',
-                shape: 'dot',
-                text: `created: ${key}`,
-              });
-            } catch (err) {
-              if (
-                err instanceof JetStreamApiError &&
-                [
-                  JetStreamApiCodes.StreamWrongLastSequence,
-                  JetStreamApiCodes.StreamWrongLastSequenceUnknown,
-                ].includes(err.code)
-              ) {
-                node.status({
-                  fill: 'red',
-                  shape: 'ring',
-                  text: 'already exists',
-                });
-                done(new Error(`Key already exists: ${key}`));
-                return;
-              }
-              throw err;
-            }
-            break;
-          }
-
-          case 'update': {
-            // Update only if key exists
-            let value;
-            if (config.valueFrom === 'payload') {
-              value = msg.payload;
-            } else if (config.valueFrom === 'config') {
-              value = config.value;
-            } else if (config.valueFrom === 'msg') {
-              value = msg.value;
-            }
-
-            if (value === undefined || value === null) {
-              done(new Error('No value specified'));
-              return;
-            }
-
-            const preparedValue = prepareValue(value);
-
-            // Get current revision first
-            const current = await kv.get(key);
-            if (!current) {
-              node.status({ fill: 'red', shape: 'ring', text: 'not found' });
-              done(new Error(`Key does not exist: ${key}`));
-              return;
-            }
-
-            // Note: TTL is only supported at bucket level, not per-key
-            // Individual key TTL is not supported by NATS KV Store
-            const revision = await kv.update(
-              key,
-              preparedValue,
-              current.revision
-            );
-
-            if (isDebug) {
-              node.log(
-                `[KV PUT] UPDATE successful - Key: ${key}, Revision: ${revision}`
-              );
-            }
-
-            msg.revision = revision;
-            msg.operation = 'PUT';
-            msg.key = key;
-            msg.bucket = node.bucket;
-            msg._updated = true;
-
-            send(msg);
-            node.status({
-              fill: 'green',
-              shape: 'dot',
-              text: `updated: ${key}`,
-            });
-            break;
-          }
-
-          case 'delete': {
-            // Soft delete (mark as deleted)
-            await kv.delete(key);
-
-            if (isDebug) {
-              node.log(`[KV PUT] DELETE successful - Key: ${key}`);
-            }
-
-            msg.operation = 'DEL';
-            msg.key = key;
-            msg.bucket = node.bucket;
-            msg._deleted = true;
-
-            send(msg);
-            node.status({
-              fill: 'blue',
-              shape: 'dot',
-              text: `deleted: ${key}`,
-            });
-            break;
-          }
-
-          case 'purge': {
-            // Hard delete (remove all revisions)
-            await kv.purge(key);
-
-            if (isDebug) {
-              node.log(`[KV PUT] PURGE successful - Key: ${key}`);
-            }
-
-            msg.operation = 'PURGE';
-            msg.key = key;
-            msg.bucket = node.bucket;
-            msg._purged = true;
-
-            send(msg);
-            node.status({ fill: 'blue', shape: 'dot', text: `purged: ${key}` });
-            break;
-          }
-
-          default:
-            done(new Error(`Unknown operation: ${op}`));
-            return;
-        }
-
-        // Reset status after 1 second
-        if (statusTimer) clearTimeout(statusTimer);
-        statusTimer = setTimeout(() => {
-          statusTimer = null;
-          node.status({ fill: 'green', shape: 'dot', text: 'connected' });
-        }, 1000);
+        node.debug(`${operation} ${key} in ${node.bucket}`);
+        const { status } = await keyOp(kv, key, msg);
+        msg.key = key;
+        msg.bucket = node.bucket;
+        send(msg);
+        flash(node, status, 1000, CONNECTED);
         done();
       } catch (err) {
-        node.status({ fill: 'red', shape: 'ring', text: 'error' });
+        if (!err.painted)
+          node.status({ fill: 'red', shape: 'ring', text: 'error' });
         done(err);
       }
     });
 
-    // Cleanup on close
     node.on('close', function (done) {
-      if (statusTimer) clearTimeout(statusTimer);
       detachStatus();
       this.serverConfig.unregisterConnectionUser(node.id);
       kvStore = null;

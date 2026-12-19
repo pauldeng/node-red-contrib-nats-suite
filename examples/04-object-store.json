@@ -14,6 +14,27 @@
     "authMethod": "none"
   },
   {
+    "id": "inject-create-bucket",
+    "type": "inject",
+    "z": "object-examples",
+    "name": "0. Create bucket",
+    "props": [
+      {
+        "p": "operation",
+        "v": "bucket-create",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 60,
+    "wires": [["object-put"]]
+  },
+  {
     "id": "comment-object-put",
     "type": "comment",
     "z": "object-examples",
@@ -29,8 +50,14 @@
     "z": "object-examples",
     "name": "1. Put Object",
     "props": [
-      { "p": "payload" },
-      { "p": "objectName", "v": "config.json", "vt": "str" }
+      {
+        "p": "payload"
+      },
+      {
+        "p": "objectName",
+        "v": "config.json",
+        "vt": "str"
+      }
     ],
     "repeat": "",
     "crontab": "",
@@ -80,7 +107,13 @@
     "type": "inject",
     "z": "object-examples",
     "name": "2. Delete Object",
-    "props": [{ "p": "objectName", "v": "config.json", "vt": "str" }],
+    "props": [
+      {
+        "p": "objectName",
+        "v": "config.json",
+        "vt": "str"
+      }
+    ],
     "repeat": "",
     "crontab": "",
     "once": false,
@@ -139,7 +172,13 @@
     "type": "inject",
     "z": "object-examples",
     "name": "3. Get Object",
-    "props": [{ "p": "objectName", "v": "config.json", "vt": "str" }],
+    "props": [
+      {
+        "p": "objectName",
+        "v": "config.json",
+        "vt": "str"
+      }
+    ],
     "repeat": "",
     "crontab": "",
     "once": false,
@@ -188,7 +227,11 @@
     "type": "inject",
     "z": "object-examples",
     "name": "4. List Objects",
-    "props": [{ "p": "payload" }],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
     "repeat": "",
     "crontab": "",
     "once": false,
