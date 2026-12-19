@@ -560,9 +560,19 @@ module.exports = function (RED) {
               msg.useDirectGet !== undefined
                 ? !!msg.useDirectGet
                 : !!config.useDirectGet;
-            const storedMsg = useDirectGet
-              ? await jsm.direct.getMessage(streamName, query)
-              : await jsm.streams.getMessage(streamName, query);
+            let storedMsg;
+            try {
+              storedMsg = useDirectGet
+                ? await jsm.direct.getMessage(streamName, query)
+                : await jsm.streams.getMessage(streamName, query);
+            } catch (err) {
+              // 503 on the direct-get subject (stream without allow_direct):
+              // a RequestError whose cause is NoRespondersError, or the bare error.
+              if (err.isNoResponders?.() || err.name === 'NoResponders') {
+                err.code = 'NO_RESPONDERS';
+              }
+              throw err;
+            }
 
             // null is a valid "no match" result, not a thrown error - a
             // targeted lookup finding nothing is a real failure here, not a

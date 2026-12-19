@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { connect } = require('@nats-io/transport-node');
+const { NoRespondersError } = require('@nats-io/nats-core');
 const { Kvm } = require('@nats-io/kv');
 const { Objm } = require('@nats-io/obj');
 const { jetstream, jetstreamManager } = require('@nats-io/jetstream');
@@ -205,15 +206,57 @@ describe('nats.js 3.4.0 characterization', () => {
     const [caught] = await fire('1', m => typeof m.error === 'object');
     // Consumer creation fails (the stream is gone before the iterator starts), so
     // this pins the setup failure, not an error in the middle of the iteration:
-    // interrupted keys and history are not pinned (no deterministic trigger; T3 gap).
-    // Asserted: the error reaches Catch.
+    // an interrupted iteration is not pinned (no deterministic trigger; T3 gap).
+    // Asserted: the error reaches Catch with the stable code.
     assert.deepEqual(
-      [caught.error.message, caught.error.source.id],
-      ['StreamNotFoundError: stream not found', 'n-keys']
+      [caught.error.message, caught.error.code, caught.error.source.id],
+      [
+        'Error: KV keys incomplete: stream not found',
+        'KV_KEYS_INCOMPLETE',
+        'n-keys',
+      ]
     );
-    // ponytail: the history warning ("Failed to get history") is not pinned: it needs
-    // kv.get to succeed and the history consumer to fail, which no real-server
-    // trigger makes deterministic (deleting the stream fails kv.get first).
+  });
+
+  test('KV history: consumer cannot be created fails instead of warning', async () => {
+    const bucket = `kv${uid()}`;
+    const kv = await new Kvm(nc).create(bucket, {
+      history: 1,
+      ttl: 0,
+      compression: false,
+      replicas: 1,
+      storage: 'file',
+    });
+    await kv.put('k1', 'a');
+    // kv.get succeeds (no consumer), but history needs a consumer and the
+    // stream allows only the durable one created here (error 10026).
+    const jsm = await jetstreamManager(nc);
+    await jsm.consumers.add(`KV_${bucket}`, { durable_name: 'hold' });
+    const info = await jsm.streams.info(`KV_${bucket}`);
+    await jsm.streams.update(`KV_${bucket}`, {
+      ...info.config,
+      max_consumers: 1,
+    });
+    await deploy([
+      inject('1', 'hist', [['topic', 't', 'str']]),
+      node('hist', 'nats-suite-kv-get', {
+        bucket,
+        mode: 'get',
+        keyFrom: 'config',
+        key: 'k1',
+        includeHistory: true,
+        historyLimit: 5,
+      }),
+    ]);
+    const [caught] = await fire('1', m => typeof m.error === 'object');
+    assert.deepEqual(
+      [caught.error.code, caught.error.source.id, caught.error.message],
+      [
+        'KV_HISTORY_INCOMPLETE',
+        'n-hist',
+        'Error: KV history incomplete: maximum consumers limit reached',
+      ]
+    );
   });
 
   test('Object Store: missing object and info fields', async () => {
@@ -410,8 +453,128 @@ describe('nats.js 3.4.0 characterization', () => {
         `no responders: '$JS.API.DIRECT.GET.${plain}'`,
         `RequestError: no responders: '$JS.API.DIRECT.GET.${plain}'`,
         'n-nores',
-        undefined, // Catch's error object carries no code
+        'NO_RESPONDERS',
       ]
+    );
+  });
+
+  test('subscribe: an error in the message callback reaches Catch', async () => {
+    const subj = `cb.${uid()}`;
+    await deploy([
+      node('sub', 'nats-suite-subscribe', {
+        dataformat: 'json',
+        datapointid: subj,
+        subscriptionMode: 'static',
+        queueGroup: '',
+      }),
+    ]);
+    // Re-publish invalid JSON until the subscription exists and the callback fails.
+    const caught = red.waitForDebug(d => typeof d.msg?.error === 'object');
+    const timer = setInterval(() => nc.publish(subj, 'not json'), 100); // allow-timer: re-publish until the subscription exists, no broker event
+    let msg;
+    try {
+      ({ msg } = await caught);
+    } finally {
+      clearInterval(timer);
+    }
+    // (msg.error.message is '[object Object]' today: the node passes a plain object to node.error.)
+    assert.deepEqual(
+      [msg.error.code, msg.error.source.id, msg.topic],
+      ['JSON_PARSE_ERROR', 'n-sub', subj]
+    );
+  });
+
+  // True when the waiter ran into its own deadline; any other failure rethrows.
+  const timedOut = async promise => {
+    try {
+      await promise;
+      return false;
+    } catch (err) {
+      assert.match(err.message, /^timed out waiting for/);
+      return true;
+    }
+  };
+  const svc = (id, name, cfg) =>
+    node(id, 'nats-suite-service', {
+      mode: 'service',
+      serviceName: name,
+      serviceVersion: '1.0.0',
+      endpoint: 'process',
+      autoStart: true,
+      ...cfg,
+    });
+
+  test('service: an endpoint under $SRV is a deploy-time error; manual start reaches Catch', async () => {
+    const name = `svc${uid()}`;
+    const okName = `${name}ok`;
+    const reservedText = s => s.text === '$SRV is reserved';
+    // Deploy: red status and a log line; no auto-start, no Catch.
+    const [s1, s2] = await deploy(
+      [
+        svc('srv1', name, { endpointSubject: '$SRV.PING' }),
+        svc('srv2', name, { groupSubject: '$SRV', endpointSubject: 'x' }),
+        // Positive case: the effective subject 'orders.$SRV.PING' is valid.
+        svc('srv3', okName, {
+          groupSubject: 'orders',
+          endpointSubject: '$SRV.PING',
+        }),
+        inject('1', 'srv1', [['operation', 'start', 'str']]),
+      ],
+      [
+        red.waitForStatus('n-srv1', reservedText),
+        red.waitForStatus('n-srv2', reservedText),
+        red.waitForLog(/endpoint subject '\$SRV\.PING' is invalid/),
+        red.waitForLog(/endpoint subject '\$SRV\.x' is invalid/),
+        red.waitForStatus('n-srv3', s => s.text === `${okName} (running)`),
+      ]
+    );
+    assert.deepEqual([s1.fill, s2.fill], ['red', 'red']);
+    // Manual start: Catch gets the code; the status does not change.
+    const repainted = red.waitForStatus(
+      'n-srv1',
+      s => !reservedText(s),
+      1000 // allow-timer: bounded negative assertion
+    );
+    const [manual] = await Promise.all([
+      red.waitForDebug(
+        d =>
+          d.msg.error?.code === 'SERVICE_SUBJECT_RESERVED' &&
+          d.msg.error.source.id === 'n-srv1'
+      ),
+      red.inject('i-1'),
+    ]);
+    assert.equal(manual.msg.operation, 'start');
+    assert.ok(await timedOut(repainted));
+    // The reserved service did not register: INFO has no responders.
+    await assert.rejects(
+      nc.request(`$SRV.INFO.${name}`, '', { timeout: 1000 }),
+      err => err.cause instanceof NoRespondersError
+    );
+    const info = await nc.request(`$SRV.INFO.${okName}`, '', { timeout: 1000 });
+    assert.deepEqual(
+      info.json().endpoints.map(e => e.subject),
+      ['orders.$SRV.PING']
+    );
+  });
+
+  test('service: auto-start and an immediate manual start create one service', async () => {
+    const name = `svc${uid()}`;
+    await deploy([
+      svc('srv', name, {}),
+      inject('1', 'srv', [['operation', 'start', 'str']]),
+    ]);
+    // Fire before the connection is ready, so both starts overlap.
+    await Promise.all([
+      red.waitForStatus('n-srv', s => s.text === `${name} (running)`),
+      red.inject('i-1'),
+    ]);
+    const info = await nc.request(`$SRV.INFO.${name}`, '', { timeout: 1000 });
+    assert.equal(info.json().name, name);
+    // Redeploy stops the node: an orphaned second instance would still answer.
+    await red.deploy([]);
+    await assert.rejects(
+      nc.request(`$SRV.INFO.${name}`, '', { timeout: 1000 }),
+      err => err.cause instanceof NoRespondersError
     );
   });
 

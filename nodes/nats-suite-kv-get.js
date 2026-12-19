@@ -141,22 +141,32 @@ module.exports = function (RED) {
           }
 
           result._history = historyArray;
-        } catch (histErr) {
-          node.warn(`Failed to get history: ${histErr.message}`);
+        } catch (err) {
+          throw incomplete('KV_HISTORY_INCOMPLETE', 'history', err);
         }
       }
 
       return result;
     };
 
+    // nats.js 3.5 ends an incomplete history/keys read with an error; a partial
+    // result is never returned as success.
+    const incomplete = (code, what, cause) =>
+      Object.assign(new Error(`KV ${what} incomplete: ${cause.message}`), {
+        code,
+        cause,
+      });
+
     // Helper: List all keys
     const listKeys = async () => {
       const kv = await getKVBucket();
-      const keys = await kv.keys();
       const keyArray = [];
-
-      for await (const key of keys) {
-        keyArray.push(key);
+      try {
+        for await (const key of await kv.keys()) {
+          keyArray.push(key);
+        }
+      } catch (err) {
+        throw incomplete('KV_KEYS_INCOMPLETE', 'keys', err);
       }
 
       return {

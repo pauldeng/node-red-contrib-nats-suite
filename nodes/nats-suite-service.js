@@ -35,6 +35,29 @@ module.exports = function (RED) {
     // Health check state
     let healthCheckInterval = null;
 
+    const serviceName = config.serviceName || 'default-service';
+    const endpoint = config.endpoint || 'process';
+    const subject =
+      config.endpointSubject ||
+      (config.groupSubject ? endpoint : `${serviceName}.${endpoint}`);
+    const effectiveSubject = config.groupSubject
+      ? `${config.groupSubject}.${subject}`
+      : subject;
+    // $SRV is reserved for discovery: a deploy-time config error. The node
+    // shows it, never starts, and does not paint connection status over it.
+    const reserved =
+      config.mode === 'service' && /^\$SRV(\.|$)/.test(effectiveSubject);
+    const reservedError = Object.assign(
+      new Error(
+        `endpoint subject '${effectiveSubject}' is invalid: $SRV is reserved for service discovery`
+      ),
+      { code: 'SERVICE_SUBJECT_RESERVED' }
+    );
+    if (reserved) {
+      node.status({ fill: 'red', shape: 'ring', text: '$SRV is reserved' });
+      node.error(reservedError.message);
+    }
+
     // Register with connection pool
     this.serverConfig.registerConnectionUser(node.id);
 
@@ -49,27 +72,39 @@ module.exports = function (RED) {
     // ping/nats-stats modes must NOT repaint on every reconnect - they show
     // per-operation result text instead, which a generic "connected" would
     // clobber.
-    const detachStatus = attachStatus(node, this.serverConfig, {
-      connected: () => {
-        if (config.mode === 'service') {
-          // Repaint only - reflects the service surviving the reconnect.
-          node.status({
-            fill: 'green',
-            shape: 'dot',
-            text: isServiceRunning
-              ? `${config.serviceName || 'default-service'} (running)`
-              : 'connected',
-          });
-        } else if (config.mode === 'health') {
-          node.status({ fill: 'green', shape: 'dot', text: 'connected' });
-        }
-      },
-    });
+    const detachStatus = reserved
+      ? () => {}
+      : attachStatus(node, this.serverConfig, {
+          connected: () => {
+            if (config.mode === 'service') {
+              // Repaint only - reflects the service surviving the reconnect.
+              node.status({
+                fill: 'green',
+                shape: 'dot',
+                text: isServiceRunning
+                  ? `${config.serviceName || 'default-service'} (running)`
+                  : 'connected',
+              });
+            } else if (config.mode === 'health') {
+              node.status({ fill: 'green', shape: 'dot', text: 'connected' });
+            }
+          },
+        });
 
     // ==================== SERVICE FUNCTIONS ====================
 
-    // Helper: Start service
+    // Helper: Start service. Callers share one in-progress start.
+    let starting;
     const startService = async () => {
+      if (reserved) throw reservedError;
+      starting ??= doStartService();
+      try {
+        await starting;
+      } finally {
+        starting = undefined;
+      }
+    };
+    const doStartService = async () => {
       if (isServiceRunning) {
         node.warn('[SERVICE] Service already running');
         return;
@@ -79,7 +114,6 @@ module.exports = function (RED) {
         nc = await node.serverConfig.getConnection();
         if (closing) throw new Error('Service node is closing');
 
-        const serviceName = config.serviceName || 'default-service';
         const version = config.serviceVersion || '1.0.0';
         const description = config.serviceDescription || '';
 
@@ -113,19 +147,12 @@ module.exports = function (RED) {
         // prefix. An explicit endpointSubject override still applies in
         // either case; it's just the group that decides what it's relative
         // to.
-        const endpoint = config.endpoint || 'process';
         const endpointTarget = config.groupSubject
           ? service.addGroup(
               config.groupSubject,
               config.groupQueue || undefined
             )
           : service;
-        const subject =
-          config.endpointSubject ||
-          (config.groupSubject ? endpoint : `${serviceName}.${endpoint}`);
-        const effectiveSubject = config.groupSubject
-          ? `${config.groupSubject}.${subject}`
-          : subject;
 
         const endpointHandler = async (err, msg) => {
           const startTime = Date.now();
@@ -757,7 +784,7 @@ module.exports = function (RED) {
     // Auto-start service if configured. startService() awaits
     // getConnection() internally, so it naturally waits for the first
     // connection rather than needing a delay-then-poll timer here.
-    if (config.mode === 'service' && config.autoStart) {
+    if (config.mode === 'service' && config.autoStart && !reserved) {
       const autoStart = async () => {
         try {
           await startService();
@@ -800,7 +827,7 @@ module.exports = function (RED) {
           config.checkInterval * 1000
         );
       }
-    } else {
+    } else if (!reserved) {
       node.status({ fill: 'grey', shape: 'ring', text: 'ready' });
     }
 
@@ -983,7 +1010,9 @@ module.exports = function (RED) {
       } catch (err) {
         msg.error = err.message;
         send(msg);
-        node.status({ fill: 'red', shape: 'ring', text: 'error' });
+        if (!reserved) {
+          node.status({ fill: 'red', shape: 'ring', text: 'error' });
+        }
         done(err);
       }
     });

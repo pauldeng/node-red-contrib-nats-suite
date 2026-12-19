@@ -61,8 +61,9 @@ module.exports = function (RED) {
             return;
           }
 
+          let clientMoves;
           try {
-            node.config.setServers(list);
+            clientMoves = node.config.setServers(list);
           } catch (err) {
             done(new Error(`set-servers failed: ${err.message}`));
             return;
@@ -72,7 +73,8 @@ module.exports = function (RED) {
             msg.reconnectAfterSet !== undefined
               ? !!msg.reconnectAfterSet
               : reconnectAfterSet;
-          if (shouldReconnect) {
+          // The client already reconnects when the current server left the list.
+          if (shouldReconnect && !clientMoves) {
             try {
               await node.config.reconnect();
             } catch (err) {

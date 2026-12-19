@@ -660,11 +660,11 @@ module.exports = function (RED) {
       return { traceDestination: this.traceDestination };
     };
 
-    // Pass-throughs to the real NatsConnection. setServers() only replaces
-    // the pool for future reconnect attempts - it does not drop the live
-    // connection. reconnect() is upstream's own "experimental, subject to
-    // be removed" API; it forces an immediate reconnect and rejects any
-    // in-flight requests when it does.
+    // Pass-throughs to the real NatsConnection. Since nats.js 3.5.0,
+    // setServers() moves the connection itself when the current server is
+    // not in the new list; it returns true in that case, so callers do not
+    // force a second reconnect on top of it. reconnect() is upstream's own
+    // "experimental" API; it rejects any in-flight requests.
     this.getServers = () => {
       if (!this.connection) return [];
       return this.connection.getServers();
@@ -674,6 +674,8 @@ module.exports = function (RED) {
       if (!this.connection)
         throw new Error('Cannot set servers: not connected');
       this.connection.setServers(servers);
+      const current = this.connection.getServer();
+      return !this.connection.getServers().some(s => s.listen === current);
     };
 
     this.reconnect = () => {

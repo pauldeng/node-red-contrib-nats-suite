@@ -65,14 +65,11 @@
 
   The operation can be overridden per-message via `msg.operation`.
 
-  ### Important: `set-servers` does not move the live connection by itself
+  ### What `set-servers` does to the live connection
 
-  Per the NATS client's own contract, `setServers()` only replaces the pool used
-  for _future_ reconnect attempts - it does not drop the current connection or
-  affect in-flight subscriptions/requests. To actually switch onto the new pool
-  immediately, enable **Reconnect Immediately After Set** (or send
-  `msg.reconnectAfterSet: true`), which forces a reconnect. Forcing a reconnect
-  rejects any requests currently in flight on this connection.
+  - The new list does not contain the current server: the NATS client moves the connection to a server in the new list by itself. Requests in flight on the connection are rejected. **Reconnect Immediately After Set** adds nothing in this case.
+  - The new list still contains the current server: the connection stays. Requests in flight continue.
+  - The new list still contains the current server and **Reconnect Immediately After Set** is on (or `msg.reconnectAfterSet` is `true`): the node forces a reconnect. Requests in flight are rejected.
 
   ### Inputs
 

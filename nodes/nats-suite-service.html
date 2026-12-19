@@ -14,8 +14,21 @@
       serviceVersion: { value: '1.0.0' },
       serviceDescription: { value: '' },
       endpoint: { value: 'process' },
-      endpointSubject: { value: '' },
-      groupSubject: { value: '' },
+      // $SRV is reserved by the services library for discovery. Only the
+      // effective subject counts: group + '.' + endpoint when a group is set,
+      // else the endpoint subject (same rule as the runtime).
+      endpointSubject: {
+        value: '',
+        validate: function (v) {
+          const el = $('#node-input-groupSubject');
+          const group = el.length ? el.val() : this.groupSubject;
+          return group || !/^\$SRV(\.|$)/.test(v || '');
+        },
+      },
+      groupSubject: {
+        value: '',
+        validate: v => !/^\$SRV(\.|$)/.test(v || ''),
+      },
       groupQueue: { value: '' },
       queueGroup: { value: '' },
       metadata: { value: '' },
