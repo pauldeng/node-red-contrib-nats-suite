@@ -43,19 +43,25 @@
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-object-get">
+<script type="text/html" data-template-name="nats-suite-object-get">
   <div>
     <div>
       <div class="form-row">
-        <label for="node-input-server"><i class="fa fa-server"></i> Server</label>
-        <input type="text" id="node-input-server">
+        <label for="node-input-server"
+          ><i class="fa fa-server"></i> Server</label
+        >
+        <input type="text" id="node-input-server" />
       </div>
       <div class="form-row">
-        <label for="node-input-bucket"><i class="fa fa-database"></i> Bucket</label>
-        <input type="text" id="node-input-bucket" placeholder="my-bucket">
+        <label for="node-input-bucket"
+          ><i class="fa fa-database"></i> Bucket</label
+        >
+        <input type="text" id="node-input-bucket" placeholder="my-bucket" />
       </div>
       <div class="form-row">
-        <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+        <label for="node-input-operation"
+          ><i class="fa fa-cogs"></i> Operation</label
+        >
         <select id="node-input-operation">
           <option value="get">Get object</option>
           <option value="list">List objects</option>
@@ -63,7 +69,9 @@
         </select>
       </div>
       <div class="form-row object-get-get">
-        <label for="node-input-nameFrom"><i class="fa fa-arrow-right"></i> Object from</label>
+        <label for="node-input-nameFrom"
+          ><i class="fa fa-arrow-right"></i> Object from</label
+        >
         <select id="node-input-nameFrom">
           <option value="msg">msg.objectName / msg.name</option>
           <option value="topic">msg.topic</option>
@@ -71,11 +79,19 @@
         </select>
       </div>
       <div class="form-row object-get-get" id="object-name-row">
-        <label for="node-input-objectName"><i class="fa fa-file"></i> Object</label>
-        <input type="text" id="node-input-objectName" placeholder="my-object.txt">
+        <label for="node-input-objectName"
+          ><i class="fa fa-file"></i> Object</label
+        >
+        <input
+          type="text"
+          id="node-input-objectName"
+          placeholder="my-object.txt"
+        />
       </div>
       <div class="form-row object-get-get">
-        <label for="node-input-outputFormat"><i class="fa fa-code"></i> Output</label>
+        <label for="node-input-outputFormat"
+          ><i class="fa fa-code"></i> Output</label
+        >
         <select id="node-input-outputFormat">
           <option value="buffer">Buffer</option>
           <option value="string">String</option>
@@ -83,16 +99,28 @@
         </select>
       </div>
       <div class="form-row object-get-watch">
-        <input type="checkbox" id="node-input-watchIgnoreDeletes" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-        <label for="node-input-watchIgnoreDeletes" style="width: auto">Ignore deletes</label>
+        <input
+          type="checkbox"
+          id="node-input-watchIgnoreDeletes"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-watchIgnoreDeletes" style="width: auto"
+          >Ignore deletes</label
+        >
       </div>
       <div class="form-row object-get-watch">
-        <input type="checkbox" id="node-input-watchIncludeHistory" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-        <label for="node-input-watchIncludeHistory" style="width: auto">Include history</label>
+        <input
+          type="checkbox"
+          id="node-input-watchIncludeHistory"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-watchIncludeHistory" style="width: auto"
+          >Include history</label
+        >
       </div>
       <div class="form-row">
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-        <input type="text" id="node-input-name" placeholder="Name">
+        <input type="text" id="node-input-name" placeholder="Name" />
       </div>
     </div>
   </div>

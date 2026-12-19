@@ -1,31 +1,55 @@
 name: Release
 
+# A published GitHub Release starts this workflow. No npm token: npm trusted
+# publishing uses OIDC. `pack` tests and packs ONE file. `publish` publishes
+# exactly that file, after the owner approves the environment "release".
 on:
   release:
     types: [published]
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 permissions:
   contents: read
-  id-token: write # OIDC token for npm trusted publishing + provenance
 
 jobs:
-  publish:
-    name: Publish to npm
+  pack:
+    name: Test and pack
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      # The whole history, to check that the release commit is on main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The commit of the event: the tag can move before a re-run.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-          cache: npm
-          registry-url: https://registry.npmjs.org
-      - run: npm install -g npm@latest
-      - run: npm ci
-      - name: Verify package.json matches the release tag
+          package-manager-cache: false
+      - name: Check the release
         env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: node -e "const pkg=require('./package.json'); const tag=process.env.TAG.replace(/^v/,''); if (pkg.version !== tag) throw new Error(pkg.version + ' !== ' + tag)"
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          # npm would give a prerelease the tag "latest".
+          case "$PRERELEASE $GITHUB_REF_NAME" in
+            true*|*-*) echo "Release $GITHUB_REF_NAME is a prerelease" >&2; exit 1 ;;
+          esac
+          if [ "$GITHUB_REF_NAME" != "v$(node -p "require('./package.json').version")" ]; then
+            echo "Tag $GITHUB_REF_NAME is not v plus the package.json version" >&2
+            exit 1
+          fi
+          # First parent only: a commit of a merged pull request branch is not a main commit.
+          if ! git rev-list --first-parent origin/main | grep -x "$GITHUB_SHA" > /dev/null; then
+            echo "Commit $GITHUB_SHA of $GITHUB_REF_NAME is not on main" >&2
+            exit 1
+          fi
+      - run: npm ci
       - run: npm audit --omit=dev
       - run: npm run lint
       - run: npm run format:check
@@ -33,19 +57,43 @@ jobs:
       - run: npm run check:docs
       - run: npx playwright install --with-deps chromium
       - run: npm run test:ci
+      - name: Pack
+        run: |
+          mkdir "$RUNNER_TEMP/pack"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
       - name: Verify packed package contents
         run: |
-          npm pack --dry-run --ignore-scripts --json > /tmp/package-manifest.json
-          node <<'NODE'
-          const parsed = require('/tmp/package-manifest.json');
-          // npm <12 prints a top-level array; npm 12+ prints an object keyed by package name.
-          const manifest = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0];
-          const allowed = /^(CHANGELOG\.md|LICENSE|README\.md|package\.json)$|^(?:nodes|lib|examples)\//;
-          const unexpected = manifest.files.map((file) => file.path).filter((file) => !allowed.test(file));
-          if (unexpected.length > 0) {
-            throw new Error(`Unexpected package files: ${unexpected.join(', ')}`);
-          }
-          console.log(`Verified ${manifest.entryCount} package files`);
-          NODE
-      # Trusted publishing supplies the credential over OIDC — no npm token.
-      - run: npm publish --access public --provenance
+          tar -tzf "$RUNNER_TEMP"/pack/*.tgz | sed 's#^package/##' > "$RUNNER_TEMP/files.txt"
+          if grep -vE '^(CHANGELOG\.md|LICENSE|README\.md|package\.json)$|^(nodes|lib|examples)/' "$RUNNER_TEMP/files.txt"; then
+            echo "Unexpected files in the package (listed above)" >&2
+            exit 1
+          fi
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: Publish to npm
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Give the environment a required reviewer in the repository settings.
+    environment: release
+    permissions:
+      id-token: write # the OIDC identity of npm trusted publishing
+    steps:
+      # No checkout and no project code: this job holds the OIDC identity.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
+          path: package
+      - name: Publish the file
+        working-directory: package
+        run: npm publish ./*.tgz --provenance --access public

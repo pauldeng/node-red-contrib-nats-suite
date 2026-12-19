@@ -148,15 +148,17 @@
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-service">
+<script type="text/html" data-template-name="nats-suite-service">
   <div class="form-row">
     <ul style="margin-bottom:20px" id="nats-suite-service-tabs"></ul>
   </div>
   <div id="nats-suite-service-tabs-content">
     <div id="service-tab-main" style="display:none">
       <div class="form-row">
-        <label for="node-input-server"><i class="fa fa-server"></i> Server</label>
-        <input type="text" id="node-input-server">
+        <label for="node-input-server"
+          ><i class="fa fa-server"></i> Server</label
+        >
+        <input type="text" id="node-input-server" />
       </div>
       <div class="form-row">
         <label for="node-input-mode"><i class="fa fa-cogs"></i> Mode</label>
@@ -170,19 +172,42 @@
         </select>
       </div>
       <div class="form-row" data-modes="discover stats ping">
-        <label for="node-input-discoveryFilter"><i class="fa fa-filter"></i> Service</label>
-        <input type="text" id="node-input-discoveryFilter" placeholder="my-service (or * for all)" style="width:70%">
+        <label for="node-input-discoveryFilter"
+          ><i class="fa fa-filter"></i> Service</label
+        >
+        <input
+          type="text"
+          id="node-input-discoveryFilter"
+          placeholder="my-service (or * for all)"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service">
-        <label for="node-input-serviceName"><i class="fa fa-tag"></i> Service</label>
-        <input type="text" id="node-input-serviceName" placeholder="my-service" style="width:70%">
+        <label for="node-input-serviceName"
+          ><i class="fa fa-tag"></i> Service</label
+        >
+        <input
+          type="text"
+          id="node-input-serviceName"
+          placeholder="my-service"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service">
-        <label for="node-input-endpoint"><i class="fa fa-plug"></i> Endpoint</label>
-        <input type="text" id="node-input-endpoint" placeholder="process" style="width:70%">
+        <label for="node-input-endpoint"
+          ><i class="fa fa-plug"></i> Endpoint</label
+        >
+        <input
+          type="text"
+          id="node-input-endpoint"
+          placeholder="process"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="nats-stats">
-        <label for="node-input-statsType"><i class="fa fa-bar-chart"></i> Stats</label>
+        <label for="node-input-statsType"
+          ><i class="fa fa-bar-chart"></i> Stats</label
+        >
         <select id="node-input-statsType" style="width:70%">
           <option value="server">Server</option>
           <option value="jetstream">JetStream</option>
@@ -193,67 +218,135 @@
       <div class="form-row" data-modes="health">
         <span style="display:inline-block; width:100px"></span>
         <label for="node-input-checkOnStart" style="width:auto">
-          <input type="checkbox" id="node-input-checkOnStart" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Check on start
+          <input
+            type="checkbox"
+            id="node-input-checkOnStart"
+            style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;"
+          />Check on start
         </label>
       </div>
       <div class="form-row" data-modes="health">
         <span style="display:inline-block; width:100px"></span>
         <label for="node-input-periodicCheck" style="width:auto">
-          <input type="checkbox" id="node-input-periodicCheck" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Periodic check
+          <input
+            type="checkbox"
+            id="node-input-periodicCheck"
+            style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;"
+          />Periodic check
         </label>
       </div>
       <div class="form-row" id="check-interval-row">
-        <label for="node-input-checkInterval"><i class="fa fa-clock-o"></i> Interval</label>
-        <input type="number" id="node-input-checkInterval" placeholder="30" min="5" max="3600" style="width:100px">
+        <label for="node-input-checkInterval"
+          ><i class="fa fa-clock-o"></i> Interval</label
+        >
+        <input
+          type="number"
+          id="node-input-checkInterval"
+          placeholder="30"
+          min="5"
+          max="3600"
+          style="width:100px"
+        />
         <span> s</span>
       </div>
       <div class="form-row">
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-        <input type="text" id="node-input-name" placeholder="Name">
+        <input type="text" id="node-input-name" placeholder="Name" />
       </div>
     </div>
 
     <div id="service-tab-advanced" style="display:none">
       <div class="form-row" data-modes="service">
-        <label for="node-input-serviceVersion"><i class="fa fa-code-fork"></i> Version</label>
-        <input type="text" id="node-input-serviceVersion" placeholder="1.0.0" style="width:70%">
+        <label for="node-input-serviceVersion"
+          ><i class="fa fa-code-fork"></i> Version</label
+        >
+        <input
+          type="text"
+          id="node-input-serviceVersion"
+          placeholder="1.0.0"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service">
-        <label for="node-input-serviceDescription"><i class="fa fa-info-circle"></i> Description</label>
-        <input type="text" id="node-input-serviceDescription" style="width:70%">
+        <label for="node-input-serviceDescription"
+          ><i class="fa fa-info-circle"></i> Description</label
+        >
+        <input
+          type="text"
+          id="node-input-serviceDescription"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service">
-        <label for="node-input-endpointSubject"><i class="fa fa-paper-plane"></i> Subject</label>
-        <input type="text" id="node-input-endpointSubject" placeholder="my-service.process" style="width:70%">
+        <label for="node-input-endpointSubject"
+          ><i class="fa fa-paper-plane"></i> Subject</label
+        >
+        <input
+          type="text"
+          id="node-input-endpointSubject"
+          placeholder="my-service.process"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service">
-        <label for="node-input-groupSubject"><i class="fa fa-object-group"></i> Group</label>
-        <input type="text" id="node-input-groupSubject" placeholder="orders" style="width:70%">
+        <label for="node-input-groupSubject"
+          ><i class="fa fa-object-group"></i> Group</label
+        >
+        <input
+          type="text"
+          id="node-input-groupSubject"
+          placeholder="orders"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service">
         <label for="node-input-groupQueue">Group queue</label>
-        <input type="text" id="node-input-groupQueue" style="width:70%">
+        <input type="text" id="node-input-groupQueue" style="width:70%" />
       </div>
       <div class="form-row" data-modes="service">
         <label for="node-input-queueGroup">Queue group</label>
-        <input type="text" id="node-input-queueGroup" placeholder="my-service" style="width:70%">
+        <input
+          type="text"
+          id="node-input-queueGroup"
+          placeholder="my-service"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service discover stats ping">
-        <label for="node-input-discoveryPrefix"><i class="fa fa-search"></i> Prefix</label>
-        <input type="text" id="node-input-discoveryPrefix" placeholder="$SRV" style="width:70%">
+        <label for="node-input-discoveryPrefix"
+          ><i class="fa fa-search"></i> Prefix</label
+        >
+        <input
+          type="text"
+          id="node-input-discoveryPrefix"
+          placeholder="$SRV"
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service">
-        <label for="node-input-metadata"><i class="fa fa-code"></i> Metadata</label>
-        <input type="text" id="node-input-metadata" placeholder='{"region": "eu"}' style="width:70%">
+        <label for="node-input-metadata"
+          ><i class="fa fa-code"></i> Metadata</label
+        >
+        <input
+          type="text"
+          id="node-input-metadata"
+          placeholder='{"region": "eu"}'
+          style="width:70%"
+        />
       </div>
       <div class="form-row" data-modes="service">
         <span style="display:inline-block; width:100px"></span>
         <label for="node-input-autoStart" style="width:auto">
-          <input type="checkbox" id="node-input-autoStart" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Start on deploy
+          <input
+            type="checkbox"
+            id="node-input-autoStart"
+            style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;"
+          />Start on deploy
         </label>
       </div>
       <div class="form-tips" data-modes="service">
-        The subject defaults to <code>service.endpoint</code>, or to the endpoint alone when a group is set.
+        The subject defaults to <code>service.endpoint</code>, or to the
+        endpoint alone when a group is set.
       </div>
     </div>
   </div>

@@ -122,23 +122,33 @@
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-server">
+<script type="text/html" data-template-name="nats-suite-server">
   <div class="form-row">
     <ul style="margin-bottom:20px" id="nats-suite-server-tabs"></ul>
   </div>
   <div id="nats-suite-server-tabs-content">
     <div id="server-tab-connection" style="display:none">
       <div class="form-row">
-        <label for="node-config-input-server"><i class="fa fa-link"></i> Server URL</label>
-        <input type="text" id="node-config-input-server" placeholder="nats://localhost:4222" style="width:70%">
+        <label for="node-config-input-server"
+          ><i class="fa fa-link"></i> Server URL</label
+        >
+        <input
+          type="text"
+          id="node-config-input-server"
+          placeholder="nats://localhost:4222"
+          style="width:70%"
+        />
       </div>
       <div class="form-tips">
-        Separate the URLs of a cluster with commas. No <code>user:pass@</code> or <code>token@</code>: use the Security tab.
+        Separate the URLs of a cluster with commas. No
+        <code>user:pass@</code> or <code>token@</code>: use the Security tab.
       </div>
     </div>
     <div id="server-tab-security" style="display:none">
       <div class="form-row">
-        <label for="node-config-input-authMethod"><i class="fa fa-key"></i> Auth</label>
+        <label for="node-config-input-authMethod"
+          ><i class="fa fa-key"></i> Auth</label
+        >
         <select id="node-config-input-authMethod" style="width:70%">
           <option value="none">None</option>
           <option value="userpass">Username / password</option>
@@ -148,93 +158,211 @@
         </select>
       </div>
       <div id="auth-userpass-section" style="display:none">
-      <div class="form-row">
-        <label for="node-config-input-user"><i class="fa fa-user"></i> Username</label>
-        <input type="text" id="node-config-input-user" placeholder="" style="width:70%">
-      </div>
-      <div class="form-row">
-        <label for="node-config-input-pass"><i class="fa fa-lock"></i> Password</label>
-        <input type="password" id="node-config-input-pass" placeholder="" style="width:70%">
-      </div>
+        <div class="form-row">
+          <label for="node-config-input-user"
+            ><i class="fa fa-user"></i> Username</label
+          >
+          <input
+            type="text"
+            id="node-config-input-user"
+            placeholder=""
+            style="width:70%"
+          />
+        </div>
+        <div class="form-row">
+          <label for="node-config-input-pass"
+            ><i class="fa fa-lock"></i> Password</label
+          >
+          <input
+            type="password"
+            id="node-config-input-pass"
+            placeholder=""
+            style="width:70%"
+          />
+        </div>
       </div>
       <div id="auth-token-section" style="display:none">
-      <div class="form-row">
-        <label for="node-config-input-token"><i class="fa fa-ticket"></i> Token</label>
-        <input type="password" id="node-config-input-token" placeholder="" style="width:70%">
-      </div>
+        <div class="form-row">
+          <label for="node-config-input-token"
+            ><i class="fa fa-ticket"></i> Token</label
+          >
+          <input
+            type="password"
+            id="node-config-input-token"
+            placeholder=""
+            style="width:70%"
+          />
+        </div>
       </div>
       <div id="auth-jwt-section" style="display:none">
-      <div class="form-row">
-        <label for="node-config-input-jwt"><i class="fa fa-certificate"></i> JWT</label>
-        <textarea id="node-config-input-jwt" rows="3" style="width:70%; resize:vertical"></textarea>
-      </div>
+        <div class="form-row">
+          <label for="node-config-input-jwt"
+            ><i class="fa fa-certificate"></i> JWT</label
+          >
+          <textarea
+            id="node-config-input-jwt"
+            rows="3"
+            style="width:70%; resize:vertical"
+          ></textarea>
+        </div>
       </div>
       <div id="auth-nkey-section" style="display:none">
-      <div class="form-row">
-        <label for="node-config-input-nkeySeed"><i class="fa fa-key"></i> NKey seed</label>
-        <textarea id="node-config-input-nkeySeed" rows="2" style="width:70%; resize:vertical"></textarea>
-      </div>
+        <div class="form-row">
+          <label for="node-config-input-nkeySeed"
+            ><i class="fa fa-key"></i> NKey seed</label
+          >
+          <textarea
+            id="node-config-input-nkeySeed"
+            rows="2"
+            style="width:70%; resize:vertical"
+          ></textarea>
+        </div>
       </div>
       <div class="form-row">
         <span style="display:inline-block; width:100px"></span>
         <label for="node-config-input-enableTLS" style="width:auto">
-          <input type="checkbox" id="node-config-input-enableTLS" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Enable TLS
+          <input
+            type="checkbox"
+            id="node-config-input-enableTLS"
+            style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;"
+          />Enable TLS
         </label>
       </div>
       <div id="tls-config-section" style="display:none">
-      <div class="form-row">
-        <label for="node-config-input-tlsCaFile"><i class="fa fa-certificate"></i> CA file</label>
-        <input type="text" id="node-config-input-tlsCaFile" placeholder="/path/to/ca.crt" style="width:70%">
-      </div>
-      <div class="form-row">
-        <label for="node-config-input-tlsCertFile"><i class="fa fa-file-text-o"></i> Cert file</label>
-        <input type="text" id="node-config-input-tlsCertFile" placeholder="/path/to/client.crt" style="width:70%">
-      </div>
-      <div class="form-row">
-        <label for="node-config-input-tlsKeyFile"><i class="fa fa-key"></i> Key file</label>
-        <input type="text" id="node-config-input-tlsKeyFile" placeholder="/path/to/client.key" style="width:70%">
-      </div>
-      <div class="form-row">
-        <span style="display:inline-block; width:100px"></span>
-        <label for="node-config-input-tlsRejectUnauthorized" style="width:auto">
-          <input type="checkbox" id="node-config-input-tlsRejectUnauthorized" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Verify server certificate
-        </label>
-      </div>
+        <div class="form-row">
+          <label for="node-config-input-tlsCaFile"
+            ><i class="fa fa-certificate"></i> CA file</label
+          >
+          <input
+            type="text"
+            id="node-config-input-tlsCaFile"
+            placeholder="/path/to/ca.crt"
+            style="width:70%"
+          />
+        </div>
+        <div class="form-row">
+          <label for="node-config-input-tlsCertFile"
+            ><i class="fa fa-file-text-o"></i> Cert file</label
+          >
+          <input
+            type="text"
+            id="node-config-input-tlsCertFile"
+            placeholder="/path/to/client.crt"
+            style="width:70%"
+          />
+        </div>
+        <div class="form-row">
+          <label for="node-config-input-tlsKeyFile"
+            ><i class="fa fa-key"></i> Key file</label
+          >
+          <input
+            type="text"
+            id="node-config-input-tlsKeyFile"
+            placeholder="/path/to/client.key"
+            style="width:70%"
+          />
+        </div>
+        <div class="form-row">
+          <span style="display:inline-block; width:100px"></span>
+          <label
+            for="node-config-input-tlsRejectUnauthorized"
+            style="width:auto"
+          >
+            <input
+              type="checkbox"
+              id="node-config-input-tlsRejectUnauthorized"
+              style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;"
+            />Verify server certificate
+          </label>
+        </div>
       </div>
     </div>
     <div id="server-tab-advanced" style="display:none">
       <div class="form-row">
         <label for="node-config-input-reconnectTimeWait">Reconnect wait</label>
-        <input type="number" id="node-config-input-reconnectTimeWait" min="100" max="60000" placeholder="1000" style="width:100px"> <span>ms</span>
+        <input
+          type="number"
+          id="node-config-input-reconnectTimeWait"
+          min="100"
+          max="60000"
+          placeholder="1000"
+          style="width:100px"
+        />
+        <span>ms</span>
       </div>
       <div class="form-row">
-        <label for="node-config-input-timeout"><i class="fa fa-hourglass"></i> Timeout</label>
-        <input type="number" id="node-config-input-timeout" min="1000" max="60000" placeholder="10000" style="width:100px"> <span>ms</span>
+        <label for="node-config-input-timeout"
+          ><i class="fa fa-hourglass"></i> Timeout</label
+        >
+        <input
+          type="number"
+          id="node-config-input-timeout"
+          min="1000"
+          max="60000"
+          placeholder="10000"
+          style="width:100px"
+        />
+        <span>ms</span>
       </div>
       <div class="form-row">
-        <label for="node-config-input-pingInterval"><i class="fa fa-heartbeat"></i> Ping interval</label>
-        <input type="number" id="node-config-input-pingInterval" min="5000" max="120000" placeholder="30000" style="width:100px"> <span>ms</span>
+        <label for="node-config-input-pingInterval"
+          ><i class="fa fa-heartbeat"></i> Ping interval</label
+        >
+        <input
+          type="number"
+          id="node-config-input-pingInterval"
+          min="5000"
+          max="120000"
+          placeholder="30000"
+          style="width:100px"
+        />
+        <span>ms</span>
       </div>
       <div class="form-row">
-        <label for="node-config-input-maxPingOut"><i class="fa fa-exclamation-triangle"></i> Max ping out</label>
-        <input type="number" id="node-config-input-maxPingOut" min="1" max="10" placeholder="3" style="width:100px"> <span></span>
+        <label for="node-config-input-maxPingOut"
+          ><i class="fa fa-exclamation-triangle"></i> Max ping out</label
+        >
+        <input
+          type="number"
+          id="node-config-input-maxPingOut"
+          min="1"
+          max="10"
+          placeholder="3"
+          style="width:100px"
+        />
+        <span></span>
       </div>
       <div class="form-row">
         <span style="display:inline-block; width:100px"></span>
         <label for="node-config-input-enableTracing" style="width:auto">
-          <input type="checkbox" id="node-config-input-enableTracing" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Enable message tracing
+          <input
+            type="checkbox"
+            id="node-config-input-enableTracing"
+            style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;"
+          />Enable message tracing
         </label>
       </div>
       <div id="tracing-config-section" style="display:none">
-      <div class="form-row">
-        <label for="node-config-input-traceDestination"><i class="fa fa-map-signs"></i> Trace subject</label>
-        <input type="text" id="node-config-input-traceDestination" placeholder="$SYS.trace.my-app" style="width:70%">
-      </div>
+        <div class="form-row">
+          <label for="node-config-input-traceDestination"
+            ><i class="fa fa-map-signs"></i> Trace subject</label
+          >
+          <input
+            type="text"
+            id="node-config-input-traceDestination"
+            placeholder="$SYS.trace.my-app"
+            style="width:70%"
+          />
+        </div>
       </div>
       <div class="form-row">
         <span style="display:inline-block; width:100px"></span>
         <label for="node-config-input-debug" style="width:auto">
-          <input type="checkbox" id="node-config-input-debug" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Debug logging
+          <input
+            type="checkbox"
+            id="node-config-input-debug"
+            style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;"
+          />Debug logging
         </label>
       </div>
     </div>

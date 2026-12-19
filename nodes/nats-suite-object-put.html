@@ -73,22 +73,28 @@
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-object-put">
+<script type="text/html" data-template-name="nats-suite-object-put">
   <div class="form-row">
     <ul id="nats-suite-object-put-tabs"></ul>
   </div>
   <div id="nats-suite-object-put-tabs-content">
     <div id="object-put-tab-props" style="display:none">
       <div class="form-row">
-        <label for="node-input-server"><i class="fa fa-server"></i> Server</label>
-        <input type="text" id="node-input-server">
+        <label for="node-input-server"
+          ><i class="fa fa-server"></i> Server</label
+        >
+        <input type="text" id="node-input-server" />
       </div>
       <div class="form-row">
-        <label for="node-input-bucket"><i class="fa fa-database"></i> Bucket</label>
-        <input type="text" id="node-input-bucket" placeholder="my-bucket">
+        <label for="node-input-bucket"
+          ><i class="fa fa-database"></i> Bucket</label
+        >
+        <input type="text" id="node-input-bucket" placeholder="my-bucket" />
       </div>
       <div class="form-row">
-        <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+        <label for="node-input-operation"
+          ><i class="fa fa-cogs"></i> Operation</label
+        >
         <select id="node-input-operation">
           <option value="put">Put object</option>
           <option value="delete">Delete object</option>
@@ -101,7 +107,9 @@
         </select>
       </div>
       <div class="form-row object-put-object">
-        <label for="node-input-nameFrom"><i class="fa fa-arrow-right"></i> Object from</label>
+        <label for="node-input-nameFrom"
+          ><i class="fa fa-arrow-right"></i> Object from</label
+        >
         <select id="node-input-nameFrom">
           <option value="msg">msg.objectName / msg.name</option>
           <option value="topic">msg.topic</option>
@@ -109,11 +117,19 @@
         </select>
       </div>
       <div class="form-row object-put-object" id="object-name-row">
-        <label for="node-input-objectName"><i class="fa fa-file"></i> Object</label>
-        <input type="text" id="node-input-objectName" placeholder="my-object.txt">
+        <label for="node-input-objectName"
+          ><i class="fa fa-file"></i> Object</label
+        >
+        <input
+          type="text"
+          id="node-input-objectName"
+          placeholder="my-object.txt"
+        />
       </div>
       <div class="form-row object-put-put">
-        <label for="node-input-dataFrom"><i class="fa fa-arrow-right"></i> Data from</label>
+        <label for="node-input-dataFrom"
+          ><i class="fa fa-arrow-right"></i> Data from</label
+        >
         <select id="node-input-dataFrom">
           <option value="payload">msg.payload</option>
           <option value="buffer">msg.payload (Buffer)</option>
@@ -121,56 +137,92 @@
         </select>
       </div>
       <div class="form-row object-put-put" id="file-path-row">
-        <label for="node-input-filePath"><i class="fa fa-file-o"></i> File path</label>
-        <input type="text" id="node-input-filePath" placeholder="/path/to/file">
+        <label for="node-input-filePath"
+          ><i class="fa fa-file-o"></i> File path</label
+        >
+        <input
+          type="text"
+          id="node-input-filePath"
+          placeholder="/path/to/file"
+        />
       </div>
       <div class="form-row object-put-link">
-        <label for="node-input-targetName"><i class="fa fa-link"></i> Link object</label>
-        <input type="text" id="node-input-targetName" placeholder="object in this bucket">
+        <label for="node-input-targetName"
+          ><i class="fa fa-link"></i> Link object</label
+        >
+        <input
+          type="text"
+          id="node-input-targetName"
+          placeholder="object in this bucket"
+        />
       </div>
       <div class="form-row object-put-link">
-        <label for="node-input-targetBucket"><i class="fa fa-link"></i> Link bucket</label>
-        <input type="text" id="node-input-targetBucket" placeholder="another bucket">
+        <label for="node-input-targetBucket"
+          ><i class="fa fa-link"></i> Link bucket</label
+        >
+        <input
+          type="text"
+          id="node-input-targetBucket"
+          placeholder="another bucket"
+        />
       </div>
       <div class="form-row">
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-        <input type="text" id="node-input-name" placeholder="Name">
+        <input type="text" id="node-input-name" placeholder="Name" />
       </div>
     </div>
     <div id="object-put-tab-adv" style="display:none">
-      <div class="form-row object-put-none">No advanced options for this operation.</div>
+      <div class="form-row object-put-none">
+        No advanced options for this operation.
+      </div>
       <div class="form-row object-put-put">
         <label for="node-input-contentType">Content type</label>
-        <input type="text" id="node-input-contentType" placeholder="text/plain">
+        <input
+          type="text"
+          id="node-input-contentType"
+          placeholder="text/plain"
+        />
       </div>
       <div class="object-put-bucket">
-      <div class="form-row">
-        <label for="node-input-description">Description</label>
-        <input type="text" id="node-input-description">
-      </div>
-      <div class="form-row">
-        <label for="node-input-maxAge">Max age</label>
-        <input type="number" id="node-input-maxAge" min="0" style="width: 100px"> s
-      </div>
-      <div class="form-row">
-        <label for="node-input-maxBytes">Max bytes</label>
-        <input type="number" id="node-input-maxBytes" min="0">
-      </div>
-      <div class="form-row">
-        <label for="node-input-storage">Storage</label>
-        <select id="node-input-storage">
-          <option value="file">File</option>
-          <option value="memory">Memory</option>
-        </select>
-      </div>
-      <div class="form-row">
-        <label for="node-input-replicas">Replicas</label>
-        <input type="number" id="node-input-replicas" min="1">
-      </div>
-      <div class="form-row">
-        <input type="checkbox" id="node-input-compression" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-        <label for="node-input-compression" style="width: auto">Compression</label>
-      </div>
+        <div class="form-row">
+          <label for="node-input-description">Description</label>
+          <input type="text" id="node-input-description" />
+        </div>
+        <div class="form-row">
+          <label for="node-input-maxAge">Max age</label>
+          <input
+            type="number"
+            id="node-input-maxAge"
+            min="0"
+            style="width: 100px"
+          />
+          s
+        </div>
+        <div class="form-row">
+          <label for="node-input-maxBytes">Max bytes</label>
+          <input type="number" id="node-input-maxBytes" min="0" />
+        </div>
+        <div class="form-row">
+          <label for="node-input-storage">Storage</label>
+          <select id="node-input-storage">
+            <option value="file">File</option>
+            <option value="memory">Memory</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="node-input-replicas">Replicas</label>
+          <input type="number" id="node-input-replicas" min="1" />
+        </div>
+        <div class="form-row">
+          <input
+            type="checkbox"
+            id="node-input-compression"
+            style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+          />
+          <label for="node-input-compression" style="width: auto"
+            >Compression</label
+          >
+        </div>
       </div>
     </div>
   </div>

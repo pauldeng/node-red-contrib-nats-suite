@@ -75,22 +75,28 @@
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-kv-get">
+<script type="text/html" data-template-name="nats-suite-kv-get">
   <div class="form-row">
     <ul id="nats-suite-kv-get-tabs"></ul>
   </div>
   <div id="nats-suite-kv-get-tabs-content">
     <div id="kv-get-tab-props" style="display:none">
       <div class="form-row">
-        <label for="node-input-server"><i class="fa fa-server"></i> Server</label>
-        <input type="text" id="node-input-server">
+        <label for="node-input-server"
+          ><i class="fa fa-server"></i> Server</label
+        >
+        <input type="text" id="node-input-server" />
       </div>
       <div class="form-row">
-        <label for="node-input-bucket"><i class="fa fa-database"></i> Bucket</label>
-        <input type="text" id="node-input-bucket" placeholder="my-bucket">
+        <label for="node-input-bucket"
+          ><i class="fa fa-database"></i> Bucket</label
+        >
+        <input type="text" id="node-input-bucket" placeholder="my-bucket" />
       </div>
       <div class="form-row">
-        <label for="node-input-mode"><i class="fa fa-cogs"></i> Operation</label>
+        <label for="node-input-mode"
+          ><i class="fa fa-cogs"></i> Operation</label
+        >
         <select id="node-input-mode">
           <option value="get">Get value</option>
           <option value="watch">Watch keys</option>
@@ -98,7 +104,9 @@
         </select>
       </div>
       <div class="form-row kv-get-get">
-        <label for="node-input-keyFrom"><i class="fa fa-arrow-right"></i> Key from</label>
+        <label for="node-input-keyFrom"
+          ><i class="fa fa-arrow-right"></i> Key from</label
+        >
         <select id="node-input-keyFrom">
           <option value="config">Configuration</option>
           <option value="msg">msg.key</option>
@@ -108,14 +116,26 @@
       </div>
       <div class="form-row kv-get-get" id="key-config-row">
         <label for="node-input-key"><i class="fa fa-key"></i> Key</label>
-        <input type="text" id="node-input-key" placeholder="config.production.speed">
+        <input
+          type="text"
+          id="node-input-key"
+          placeholder="config.production.speed"
+        />
       </div>
       <div class="form-row kv-get-watch">
-        <label for="node-input-watchPattern"><i class="fa fa-eye"></i> Pattern</label>
-        <input type="text" id="node-input-watchPattern" placeholder="config.* (empty: all keys)">
+        <label for="node-input-watchPattern"
+          ><i class="fa fa-eye"></i> Pattern</label
+        >
+        <input
+          type="text"
+          id="node-input-watchPattern"
+          placeholder="config.* (empty: all keys)"
+        />
       </div>
       <div class="form-row kv-get-watch">
-        <label for="node-input-watchInclude"><i class="fa fa-history"></i> Include</label>
+        <label for="node-input-watchInclude"
+          ><i class="fa fa-history"></i> Include</label
+        >
         <select id="node-input-watchInclude">
           <option value="">Last value only</option>
           <option value="history">All history</option>
@@ -123,35 +143,72 @@
         </select>
       </div>
       <div class="form-row kv-get-watch">
-        <input type="checkbox" id="node-input-ignoreDeletes" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-      <label for="node-input-ignoreDeletes" style="width: auto">Ignore deletes</label>
+        <input
+          type="checkbox"
+          id="node-input-ignoreDeletes"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-ignoreDeletes" style="width: auto"
+          >Ignore deletes</label
+        >
       </div>
       <div class="form-row kv-get-parse">
-        <input type="checkbox" id="node-input-parseJSON" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-      <label for="node-input-parseJSON" style="width: auto">Parse JSON values</label>
+        <input
+          type="checkbox"
+          id="node-input-parseJSON"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-parseJSON" style="width: auto"
+          >Parse JSON values</label
+        >
       </div>
       <div class="form-row">
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-        <input type="text" id="node-input-name" placeholder="Name">
+        <input type="text" id="node-input-name" placeholder="Name" />
       </div>
     </div>
     <div id="kv-get-tab-adv" style="display:none">
-      <div class="form-row kv-get-keys">No advanced options for this operation.</div>
+      <div class="form-row kv-get-keys">
+        No advanced options for this operation.
+      </div>
       <div class="form-row kv-get-get">
-        <input type="checkbox" id="node-input-includeHistory" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-      <label for="node-input-includeHistory" style="width: auto">Include revision history</label>
+        <input
+          type="checkbox"
+          id="node-input-includeHistory"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-includeHistory" style="width: auto"
+          >Include revision history</label
+        >
       </div>
       <div class="form-row kv-get-get" id="history-limit-row">
         <label for="node-input-historyLimit">History limit</label>
-        <input type="number" id="node-input-historyLimit" min="1" step="1" placeholder="1">
+        <input
+          type="number"
+          id="node-input-historyLimit"
+          min="1"
+          step="1"
+          placeholder="1"
+        />
       </div>
       <div class="form-row kv-get-watch">
-        <input type="checkbox" id="node-input-watchHeadersOnly" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-      <label for="node-input-watchHeadersOnly" style="width: auto">Headers only</label>
+        <input
+          type="checkbox"
+          id="node-input-watchHeadersOnly"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-watchHeadersOnly" style="width: auto"
+          >Headers only</label
+        >
       </div>
       <div class="form-row kv-get-watch">
         <label for="node-input-watchResumeFromRevision">Resume from</label>
-        <input type="number" id="node-input-watchResumeFromRevision" min="0" placeholder="0 (start fresh)">
+        <input
+          type="number"
+          id="node-input-watchResumeFromRevision"
+          min="0"
+          placeholder="0 (start fresh)"
+        />
       </div>
     </div>
   </div>

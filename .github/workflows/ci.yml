@@ -25,6 +25,13 @@ jobs:
       - run: npm run lint:md
       - run: npm run check:docs
       - run: npm audit --omit=dev
+      - name: No scheduled workflows or Dependabot
+        run: |
+          # [u] keeps this line from matching itself.
+          if grep -rnw 'sched[u]le' .github/workflows || [ -e .github/dependabot.yml ]; then
+            echo "Scheduled jobs are not allowed in this repository" >&2
+            exit 1
+          fi
       - name: Verify packed package contents
         run: |
           npm pack --dry-run --ignore-scripts --json > /tmp/package-manifest.json

@@ -76,22 +76,28 @@
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-kv-put">
+<script type="text/html" data-template-name="nats-suite-kv-put">
   <div class="form-row">
     <ul id="nats-suite-kv-put-tabs"></ul>
   </div>
   <div id="nats-suite-kv-put-tabs-content">
     <div id="kv-put-tab-props" style="display:none">
       <div class="form-row">
-        <label for="node-input-server"><i class="fa fa-server"></i> Server</label>
-        <input type="text" id="node-input-server">
+        <label for="node-input-server"
+          ><i class="fa fa-server"></i> Server</label
+        >
+        <input type="text" id="node-input-server" />
       </div>
       <div class="form-row">
-        <label for="node-input-bucket"><i class="fa fa-database"></i> Bucket</label>
-        <input type="text" id="node-input-bucket" placeholder="my-bucket">
+        <label for="node-input-bucket"
+          ><i class="fa fa-database"></i> Bucket</label
+        >
+        <input type="text" id="node-input-bucket" placeholder="my-bucket" />
       </div>
       <div class="form-row">
-        <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+        <label for="node-input-operation"
+          ><i class="fa fa-cogs"></i> Operation</label
+        >
         <select id="node-input-operation">
           <option value="put">Put</option>
           <option value="create">Create (only if new)</option>
@@ -105,7 +111,9 @@
         </select>
       </div>
       <div class="form-row kv-put-key">
-        <label for="node-input-keyFrom"><i class="fa fa-arrow-right"></i> Key from</label>
+        <label for="node-input-keyFrom"
+          ><i class="fa fa-arrow-right"></i> Key from</label
+        >
         <select id="node-input-keyFrom">
           <option value="config">Configuration</option>
           <option value="msg">msg.key</option>
@@ -114,10 +122,16 @@
       </div>
       <div class="form-row kv-put-key" id="key-config-row">
         <label for="node-input-key"><i class="fa fa-key"></i> Key</label>
-        <input type="text" id="node-input-key" placeholder="config.production.speed">
+        <input
+          type="text"
+          id="node-input-key"
+          placeholder="config.production.speed"
+        />
       </div>
       <div class="form-row kv-put-value">
-        <label for="node-input-valueFrom"><i class="fa fa-arrow-right"></i> Value from</label>
+        <label for="node-input-valueFrom"
+          ><i class="fa fa-arrow-right"></i> Value from</label
+        >
         <select id="node-input-valueFrom">
           <option value="payload">msg.payload</option>
           <option value="config">Configuration</option>
@@ -126,43 +140,67 @@
       </div>
       <div class="form-row kv-put-value" id="value-config-row">
         <label for="node-input-value"><i class="fa fa-code"></i> Value</label>
-        <input type="text" id="node-input-value" placeholder="100">
+        <input type="text" id="node-input-value" placeholder="100" />
       </div>
       <div class="form-row">
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-        <input type="text" id="node-input-name" placeholder="Name">
+        <input type="text" id="node-input-name" placeholder="Name" />
       </div>
     </div>
     <div id="kv-put-tab-adv" style="display:none">
-      <div class="form-row kv-put-none">No advanced options for this operation.</div>
+      <div class="form-row kv-put-none">
+        No advanced options for this operation.
+      </div>
       <div class="form-row kv-put-value">
-        <input type="checkbox" id="node-input-stringifyJSON" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-        <label for="node-input-stringifyJSON" style="width: auto">Stringify JSON values</label>
+        <input
+          type="checkbox"
+          id="node-input-stringifyJSON"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-stringifyJSON" style="width: auto"
+          >Stringify JSON values</label
+        >
       </div>
       <div class="form-row kv-put-create">
         <label for="node-input-createMarkerTTL">Value TTL</label>
-        <input type="text" id="node-input-createMarkerTTL" placeholder="10s / 1m / 1h">
+        <input
+          type="text"
+          id="node-input-createMarkerTTL"
+          placeholder="10s / 1m / 1h"
+        />
       </div>
       <div class="kv-put-bucket">
         <div class="form-row">
           <label for="node-input-description">Description</label>
-          <input type="text" id="node-input-description">
+          <input type="text" id="node-input-description" />
         </div>
         <div class="form-row">
           <label for="node-input-history">History</label>
-          <input type="number" id="node-input-history" min="1" max="64">
+          <input type="number" id="node-input-history" min="1" max="64" />
         </div>
         <div class="form-row">
           <label for="node-input-maxAge">Max age</label>
-          <input type="number" id="node-input-maxAge" min="0" style="width: 100px"> s
+          <input
+            type="number"
+            id="node-input-maxAge"
+            min="0"
+            style="width: 100px"
+          />
+          s
         </div>
         <div class="form-row">
           <label for="node-input-maxBytes">Max bytes</label>
-          <input type="number" id="node-input-maxBytes" min="0">
+          <input type="number" id="node-input-maxBytes" min="0" />
         </div>
         <div class="form-row">
           <label for="node-input-maxValueSize">Max value</label>
-          <input type="number" id="node-input-maxValueSize" min="0" style="width: 100px"> bytes
+          <input
+            type="number"
+            id="node-input-maxValueSize"
+            min="0"
+            style="width: 100px"
+          />
+          bytes
         </div>
         <div class="form-row">
           <label for="node-input-storage">Storage</label>
@@ -173,15 +211,28 @@
         </div>
         <div class="form-row">
           <label for="node-input-replicas">Replicas</label>
-          <input type="number" id="node-input-replicas" min="1">
+          <input type="number" id="node-input-replicas" min="1" />
         </div>
         <div class="form-row">
           <label for="node-input-bucketMarkerTTL">Marker TTL</label>
-          <input type="number" id="node-input-bucketMarkerTTL" min="0" placeholder="0 (off)" style="width: 100px"> ms
+          <input
+            type="number"
+            id="node-input-bucketMarkerTTL"
+            min="0"
+            placeholder="0 (off)"
+            style="width: 100px"
+          />
+          ms
         </div>
         <div class="form-row">
-          <input type="checkbox" id="node-input-compression" style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;">
-        <label for="node-input-compression" style="width: auto">Compression</label>
+          <input
+            type="checkbox"
+            id="node-input-compression"
+            style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+          />
+          <label for="node-input-compression" style="width: auto"
+            >Compression</label
+          >
         </div>
       </div>
     </div>

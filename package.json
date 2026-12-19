@@ -54,7 +54,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:ci": "rm -rf results && mkdir -p results && c8 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.15.4.xml \"test/runtime/**/*.test.js\" && NATS_IMAGE=nats:2.14.11@sha256:58d48332a141c3659b2fae4aa1497ef6723cd7f106c6fe66635e9f79f142d85d node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.14.11.xml \"test/runtime/**/*.test.js\" && npm run test:ui:smoke && node scripts/check-required-cases.js",
-    "test:local": "rm -rf results && mkdir -p results && LOCAL_TIER=1 c8 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.15.4.xml \"test/runtime/**/*.test.js\" && LOCAL_TIER=1 NATS_IMAGE=nats:2.14.11@sha256:58d48332a141c3659b2fae4aa1497ef6723cd7f106c6fe66635e9f79f142d85d node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.14.11.xml \"test/runtime/**/*.test.js\" && npm run test:ui:smoke && npm run test:ui && node scripts/check-required-cases.js"
+    "test:local": "rm -rf results && mkdir -p results && LOCAL_TIER=1 c8 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.15.4.xml \"test/runtime/**/*.test.js\" && LOCAL_TIER=1 NATS_IMAGE=nats:2.14.11@sha256:58d48332a141c3659b2fae4aa1497ef6723cd7f106c6fe66635e9f79f142d85d node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.14.11.xml \"test/runtime/**/*.test.js\" && npm run test:ui:smoke && npm run test:ui && node scripts/check-required-cases.js",
+    "validate": "npx --yes node-red-dev validate"
   },
   "author": {
     "name": "Paul Deng",
@@ -93,11 +94,11 @@
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.66.1",
     "c8": "12.0.0",
-    "eslint": "^10.8.1",
-    "eslint-config-prettier": "^10.1.8",
-    "globals": "^17.11.0",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "globals": "17.15.0",
     "markdownlint-cli2": "0.25.0",
     "node-red": "5.0.12",
-    "prettier": "^3.9.6"
+    "prettier": "3.10.3"
   }
 }

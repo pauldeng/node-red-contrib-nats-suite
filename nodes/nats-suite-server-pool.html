@@ -30,13 +30,15 @@
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-server-pool">
+<script type="text/html" data-template-name="nats-suite-server-pool">
   <div class="form-row">
     <label for="node-input-server"><i class="fa fa-server"></i> Server</label>
-    <input type="text" id="node-input-server">
+    <input type="text" id="node-input-server" />
   </div>
   <div class="form-row">
-    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+    <label for="node-input-operation"
+      ><i class="fa fa-cogs"></i> Operation</label
+    >
     <select id="node-input-operation" style="width:70%">
       <option value="get-servers">Get servers</option>
       <option value="set-servers">Set servers</option>
@@ -44,7 +46,7 @@
   </div>
   <div class="form-row">
     <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-    <input type="text" id="node-input-name" placeholder="Name">
+    <input type="text" id="node-input-name" placeholder="Name" />
   </div>
 </script>
 
