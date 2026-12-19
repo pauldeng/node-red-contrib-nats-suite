@@ -18,6 +18,8 @@
       requestManyMaxWait: { value: 2000 },
       requestManyMaxMessages: { value: 0 },
       requestManyStall: { value: 200 },
+      requestManyFirstTimeout: { value: '' },
+      requestManyQuiet: { value: '' },
     },
     inputs: 1,
     outputs: 0,
@@ -69,6 +71,10 @@
         );
         $('.nats-pub-stall').toggle(
           mode === 'requestMany' && strategy === 'stall'
+        );
+        $('.nats-pub-many-adv').toggle(mode === 'requestMany');
+        $('.nats-pub-quiet').toggle(
+          mode === 'requestMany' && strategy !== 'stall'
         );
         $('.nats-pub-reply').toggle(mode === 'reply');
         // The subject comes from msg._reply in reply mode.
@@ -258,6 +264,34 @@
           placeholder='{"X-App": "MyApp"}'
         />
       </div>
+      <div class="form-row nats-pub-many-adv">
+        <label for="node-input-requestManyFirstTimeout"
+          ><i class="fa fa-hourglass-start"></i> First reply</label
+        >
+        <input
+          type="number"
+          id="node-input-requestManyFirstTimeout"
+          placeholder="none"
+          min="1"
+          max="60000"
+          style="width:100px"
+        />
+        ms
+      </div>
+      <div class="form-row nats-pub-many-adv nats-pub-quiet">
+        <label for="node-input-requestManyQuiet"
+          ><i class="fa fa-pause"></i> Quiet time</label
+        >
+        <input
+          type="number"
+          id="node-input-requestManyQuiet"
+          placeholder="none"
+          min="1"
+          max="60000"
+          style="width:100px"
+        />
+        ms
+      </div>
       <div class="form-tips">
         Static headers are merged with <code>msg.headers</code>.
       </div>
@@ -290,6 +324,8 @@ Publishes a message to a NATS subject, replies to a request, or sends a request 
 **Format.** _JSON_ stringifies objects, _String_ sends the payload as is, _Buffer_ sends binary data.
 
 **Request many strategy.** _Timer_ collects until Max wait. _Count_ stops after Max replies. _Stall_ stops after no reply for the Stall time. _Sentinel_ stops on an empty reply. Max wait always applies, so a silent responder cannot hang the node. `msg.requestManyStrategy`, `msg.requestManyMaxWait`, `msg.requestManyMaxMessages` and `msg.requestManyStall` override the settings (wait and stall up to 60000 ms, count up to 10000).
+
+**First reply and quiet time** (Advanced tab, Request many, nats-server with nats.js 3.5.0 client; both empty by default). _First reply_ fails the request with `TIMEOUT` when no reply arrives in that time. _Quiet time_ ends the request when no further reply arrives for that time; Stall already does this with its own time.
 
 ```
 msg.topic = "workers.broadcast";

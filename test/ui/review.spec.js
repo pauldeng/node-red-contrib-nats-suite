@@ -16,69 +16,19 @@ const THEMES = ['light', 'dark'];
 const REF = E.SIZES[1]; // 1440x900: help, canvas and the MQTT reference
 
 // The select that changes the visible fields of each dialog, with its values (from the HTML).
+// The select that picks the mode; its option values are read from the dialog.
 const MODES = {
-  server: ['authMethod', ['none', 'userpass', 'token', 'jwt', 'nkey']],
-  'server-pool': ['operation', ['get-servers', 'set-servers']],
-  publish: ['mode', ['publish', 'reply', 'request', 'requestMany']],
-  subscribe: ['subscriptionMode', ['static', 'dynamic']],
-  'stream-publisher': [
-    'operation',
-    [
-      'publish',
-      'create',
-      'update',
-      'update-subjects',
-      'info',
-      'delete',
-      'purge',
-      'list',
-    ],
-  ],
-  'stream-consumer': [
-    'operation',
-    [
-      'consume',
-      'create',
-      'info',
-      'delete',
-      'list',
-      'pause',
-      'resume',
-      'monitor',
-    ],
-  ],
-  'kv-get': ['mode', ['get', 'watch', 'keys']],
-  'kv-put': [
-    'operation',
-    [
-      'put',
-      'create',
-      'update',
-      'delete',
-      'purge',
-      'bucket-create',
-      'bucket-info',
-      'bucket-delete',
-    ],
-  ],
-  'object-get': ['operation', ['get', 'list', 'watch']],
-  'object-put': [
-    'operation',
-    [
-      'put',
-      'delete',
-      'link',
-      'bucket-create',
-      'bucket-info',
-      'bucket-delete',
-      'bucket-list',
-      'seal',
-    ],
-  ],
-  service: [
-    'mode',
-    ['discover', 'stats', 'ping', 'service', 'health', 'nats-stats'],
-  ],
+  server: 'authMethod',
+  'server-pool': 'operation',
+  publish: 'mode',
+  subscribe: 'subscriptionMode',
+  'stream-publisher': 'operation',
+  'stream-consumer': 'operation',
+  'kv-get': 'mode',
+  'kv-put': 'operation',
+  'object-get': 'operation',
+  'object-put': 'operation',
+  service: 'mode',
 };
 
 // Credential and URL inputs, masked in every capture.
@@ -234,14 +184,19 @@ for (const theme of THEMES) {
     await page.reload();
     await E.gotoEditor(page, nr, theme);
 
-    for (const [node, [select, values]] of Object.entries(MODES)) {
+    for (const [node, select] of Object.entries(MODES)) {
       const config = node === 'server';
+      const id = `#node-${config ? 'config-' : ''}input-${select}`;
+      if (config) await E.openConfig(page, 'nats-suite-server', 'srv1');
+      else await E.openNode(page, node);
+      const values = await page
+        .locator(`${id} option`)
+        .evaluateAll(os => os.map(o => o.value));
+      await E.closeDialog(page, { save: false, config });
       for (const value of values) {
         if (config) await E.openConfig(page, 'nats-suite-server', 'srv1');
         else await E.openNode(page, node);
-        const sel = page.locator(
-          `#node-${config ? 'config-' : ''}input-${select}`
-        );
+        const sel = page.locator(id);
         await showTabOf(page, sel);
         await sel.selectOption(value);
         await E.settled(page);

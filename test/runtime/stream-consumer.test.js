@@ -333,6 +333,10 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
       'mgmt',
       'nocreate',
       'nostream',
+      'rst',
+      'pin',
+      'rsm',
+      'bat',
     ].map(c => [c, nm(c)])
   );
   const gmPlain = nm('gmplain');
@@ -346,7 +350,14 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
   before(async () => {
     // streams and data
     for (const c of ids.filter(c => !['nostream', 'nocreate'].includes(c)))
-      await addStream(C[c], c === 'gm' ? { allow_direct: true } : {});
+      await addStream(
+        C[c],
+        c === 'gm'
+          ? { allow_direct: true }
+          : c === 'bat'
+            ? { allow_direct: true, subjects: [`${C.bat.subject}.>`] }
+            : {}
+      );
     await jsm.streams.add({
       name: C.nocreate.stream,
       subjects: [C.nocreate.subject],
@@ -372,6 +383,15 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
     await js.publish(C.gm.subject, '{"hello":"gm"}', { headers: gmHdr });
     await js.publish(gmPlain.subject, 'plain-one');
     await publish(purgeS, 'g1', 'g2');
+    await publish(C.rst, 'r1', 'r2', 'r3');
+    await publish(C.rsm, 'rsm0');
+    for (const [sfx, p] of [
+      ['a', 'b1'],
+      ['b', 'b2'],
+      ['a', 'b3'],
+      ['c', 'b4'],
+    ])
+      await js.publish(`${C.bat.subject}.${sfx}`, p);
     // R03: a durable that exists with a config unlike the node's, and pending messages
     await jsm.consumers.add(C.keep.stream, {
       durable_name: C.keep.consumer,
@@ -429,6 +449,14 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
       }),
       consumer('gm', C.gm, { operation: 'get-message', useDirectGet: true }),
       consumer('mgmt', C.mgmt, { ackWait: '' }),
+      consumer('rst', C.rst, { ackPolicy: 'none', batchSize: 10 }),
+      consumer('pin', C.pin, { priorityPolicy: 'pinned_client' }),
+      consumer('rsm', C.rsm, { ackPolicy: 'none' }),
+      consumer('bat', C.bat, {
+        operation: 'get-batch',
+        batchSize: 2,
+        maxWait: 2000,
+      }),
       consumer('nocreate', C.nocreate, { createOnInit: false }),
       consumer('nostream', C.nostream),
       ...holdFns,
@@ -448,6 +476,8 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
       'ovf',
       'nocreate',
       'nostream',
+      'rst',
+      'rsm',
     ])
       nodes.push(go(c));
     nodes.push(
@@ -470,6 +500,10 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
       inject('go3-auto', 'auto', [
         ['payload', 'go3-auto', 'str'],
         ['options', '{"expires":2500}', 'json'],
+      ]),
+      inject('go-rsm-long', 'rsm', [
+        ['payload', 'go-rsm-long', 'str'],
+        ['options', '{"expires":8000}', 'json'],
       ]),
       inject('go2-ovf', 'ovf', [
         ['payload', 'go2-ovf', 'str'],
@@ -603,6 +637,44 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
   ]);
   gmStep('gm-neither', [str('operation', 'get-message')]);
 
+  // reset, pinned, resume, direct batch
+  mstep('rst-reset', [str('operation', 'reset'), ['seq', '2', 'num']], 'rst');
+  mstep('rst-badseq', [str('operation', 'reset'), str('seq', 'x')], 'rst');
+  mstep('bat-seq', [['seq', '2', 'num']], 'bat');
+  mstep(
+    'bat-cap',
+    [
+      ['seq', '1', 'num'],
+      ['batchSize', '3', 'num'],
+    ],
+    'bat'
+  );
+  mstep(
+    'bat-nocount',
+    [
+      ['seq', '1', 'num'],
+      ['batchSize', '0', 'num'],
+    ],
+    'bat'
+  );
+  mstep('bat-noselector', [], 'bat');
+  mstep('pin-go', [], 'pin');
+  mstep(
+    'bat-noresp',
+    [['seq', '1', 'num'], str('stream', gmPlain.stream)],
+    'bat'
+  );
+  mstep(
+    'bat-last',
+    [
+      str('operation', 'last-for'),
+      json('subjects', [`${C.bat.subject}.*`]),
+      ['batchSize', '10', 'num'],
+    ],
+    'bat'
+  );
+  mstep('bat-last-none', [str('operation', 'last-for')], 'bat');
+
   const out = name => fireOn('dbg', `m-${name}`, m => m?.topic === name);
   // Failures reach the normal output (string msg.error) and Catch (Error).
   const both = async name => {
@@ -633,9 +705,18 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
       'gm',
       'mgmt',
       'nak',
+      'rst',
+      'rsm',
+      'bat',
     ].map(green);
     const redStatus = ['nocreate', 'nostream'].map(c =>
       red.waitForStatus(`n-${c}`, s => s.fill === 'red')
+    );
+    redStatus.push(
+      red.waitForStatus(
+        'n-pin',
+        s => s.fill === 'red' && s.text === 'error: pinned not supported'
+      )
     );
     await Promise.all([...ready, ...redStatus, red.deploy(flow)]);
   });
@@ -988,6 +1069,67 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
       jsm.consumers.info(mg.stream, m2),
       /consumer not found/i
     );
+  });
+
+  test('reset: the consumer redelivers from the given stream sequence (server 2.14)', async () => {
+    const first = await pull('go-rst', 'go-rst', 'rst');
+    assert.deepEqual(
+      first.out.map(d => d.msg.payload),
+      ['r1', 'r2', 'r3']
+    );
+    const res = (await out('rst-reset')).payload;
+    assert.deepEqual(
+      [res.operation, res.success, res.reset_seq],
+      ['reset', true, 2]
+    );
+    const again = await pull('go-rst', 'go-rst', 'rst');
+    assert.deepEqual(
+      again.out.map(d => d.msg.sequence),
+      [2, 3]
+    );
+    assert.equal((await err('rst-badseq')).error.code, 'INVALID_SEQ');
+  });
+
+  test('pinned client: the node fails with UNSUPPORTED_PRIORITY', async () => {
+    assert.equal((await err('pin-go')).error.code, 'UNSUPPORTED_PRIORITY');
+  });
+
+  test('resume: a pull waiting on a paused consumer delivers at once after the resume (2.15)', async () => {
+    const { stream, consumer: name } = C.rsm;
+    await jsm.consumers.pause(stream, name, new Date(Date.now() + 3_600_000));
+    const gotMsg = red.waitForDebug(d => isOut(d, m => m?.payload === 'rsm0'));
+    await red.inject('i-go-rsm-long');
+    await until(async () => {
+      const i = await jsm.consumers.info(stream, name);
+      if (i.num_waiting < 1) throw new Error('the pull is not waiting yet');
+    });
+    await jsm.consumers.resume(stream, name);
+    await gotMsg;
+  });
+
+  test('get-batch and last-for: one message with an array payload, a count cap, codes on failure', async () => {
+    const seq = await out('bat-seq');
+    assert.deepEqual(
+      [seq.operation, seq.count, seq.payload.map(r => [r.sequence, r.payload])],
+      [
+        'get-batch',
+        2,
+        [
+          [2, 'b2'],
+          [3, 'b3'],
+        ],
+      ]
+    );
+    assert.equal((await out('bat-cap')).payload.length, 3);
+    const last = await out('bat-last');
+    assert.deepEqual(last.payload.map(r => r.sequence).sort(), [2, 3, 4]);
+    for (const [name, code] of [
+      ['bat-nocount', 'MAX_COUNT_REQUIRED'],
+      ['bat-noselector', 'BAD_SELECTOR'],
+      ['bat-last-none', 'BAD_SELECTOR'],
+      ['bat-noresp', 'NO_RESPONDERS'],
+    ])
+      assert.equal((await err(name)).error.code, code, name);
   });
 
   test('management: pedantic is passed on; a failure reaches Catch with the error on the output too', async () => {

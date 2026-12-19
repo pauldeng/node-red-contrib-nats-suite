@@ -140,7 +140,7 @@
         <label for="node-input-stringifyJSON" style="width: auto">Stringify JSON values</label>
       </div>
       <div class="form-row kv-put-create">
-        <label for="node-input-createMarkerTTL">Marker TTL</label>
+        <label for="node-input-createMarkerTTL">Value TTL</label>
         <input type="text" id="node-input-createMarkerTTL" placeholder="10s / 1m / 1h">
       </div>
       <div class="kv-put-bucket">
@@ -197,7 +197,7 @@ Stores, updates or deletes values in a NATS JetStream key-value bucket, and mana
 : payload (any) : the value to store, when the value comes from the payload
 : key (string) : the key, when the key comes from the message
 : operation (string) : overrides the operation (any value of the Operation list)
-: markerTTL (string) : per-key marker TTL for `create`, such as `10s`
+: markerTTL (string) : how long the new value of `create` lives, such as `10s`
 
 ### Outputs
 
@@ -209,8 +209,8 @@ Stores, updates or deletes values in a NATS JetStream key-value bucket, and mana
 
 **Operations** `put` creates or updates a key, `create` only if it is new, `update` only if it exists, `delete` keeps the history, `purge` removes all revisions. `bucket-create`, `bucket-info`, `bucket-delete` and `bucket-list` manage buckets.
 
-**Bucket settings** (Advanced tab) show for `bucket-create`. **Marker TTL** of a bucket (milliseconds) enables per-key marker TTL for the whole bucket and cannot be turned off once set.
-**Marker TTL** of `create` is a duration like `10s`, `1m` or `1h`; the bucket Marker TTL must be non-zero or the server rejects the create ("per-message TTL is disabled").
+**Bucket settings** (Advanced tab) show for `bucket-create`. **Marker TTL** of a bucket (the delete marker TTL) (milliseconds) is how long the marker that remains after a value expires is kept. A non-zero value also allows per-key TTLs, and cannot be turned off once set.
+**Value TTL** of `create` is a duration like `10s`, `1m` or `1h`: the new value expires after it. The bucket needs a non-zero Marker TTL, or the server rejects the create ("per-message TTL is disabled"). Server 2.11 or later. [KV TTL](https://docs.nats.io/nats-concepts/jetstream/key-value-store)
 
 Debug logging follows the server configuration.
 

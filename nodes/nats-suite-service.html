@@ -31,6 +31,7 @@
       },
       groupQueue: { value: '' },
       queueGroup: { value: '' },
+      discoveryPrefix: { value: '' },
       metadata: { value: '' },
       autoStart: { value: true },
       // NATS Stats config
@@ -133,7 +134,7 @@
         $('#check-interval-row').toggle(
           mode === 'health' && $('#node-input-periodicCheck').is(':checked')
         );
-        if (mode === 'service' || mode === 'health') {
+        if (['service', 'health', 'discover', 'stats', 'ping'].includes(mode)) {
           tabs.showTab('service-tab-advanced');
         } else {
           tabs.activateTab('service-tab-main');
@@ -241,6 +242,10 @@
         <label for="node-input-queueGroup">Queue group</label>
         <input type="text" id="node-input-queueGroup" placeholder="my-service" style="width:70%">
       </div>
+      <div class="form-row" data-modes="service discover stats ping">
+        <label for="node-input-discoveryPrefix"><i class="fa fa-search"></i> Prefix</label>
+        <input type="text" id="node-input-discoveryPrefix" placeholder="$SRV" style="width:70%">
+      </div>
       <div class="form-row" data-modes="service">
         <label for="node-input-metadata"><i class="fa fa-code"></i> Metadata</label>
         <input type="text" id="node-input-metadata" placeholder='{"region": "eu"}' style="width:70%">
@@ -306,6 +311,7 @@ msg.respondError('Error message', 'ERROR_CODE');
 - **Subject:** defaults to `service.endpoint`, or to the endpoint alone when a group is set. `$SRV` is reserved.
 - **Group:** adds the endpoint under this subject group; the final subject is `group.subject`.
 - **Group queue:** defaults to the group's parent queue.
+- **Prefix** (discovery prefix; Advanced tab, also in Discovery, Stats and Ping; nats.js 3.5.0): the service answers PING, INFO and STATS under this prefix instead of `$SRV`, so tools in another account can reach it. Use the same prefix in the discovery nodes. Empty means `$SRV`. See [Service API](https://docs.nats.io/using-nats/developer/services).
 
 ### Health Mode
 

@@ -34,6 +34,17 @@ module.exports = function (RED) {
       return;
     }
 
+    // The Pinned client policy is removed (a pull per message loses the pin).
+    if (config.priorityPolicy === 'pinned_client') {
+      const text = 'error: pinned not supported';
+      node.error(text);
+      node.status({ fill: 'red', shape: 'ring', text });
+      node.on('input', (msg, send, done) =>
+        done(Object.assign(new Error(text), { code: 'UNSUPPORTED_PRIORITY' }))
+      );
+      return;
+    }
+
     let jsClient = null;
     let jsm = null;
     let consumer = null;
@@ -249,6 +260,17 @@ module.exports = function (RED) {
     const coded = (code, message) =>
       Object.assign(new Error(message), { code });
 
+    // 503 on a direct-get subject (stream without allow_direct) and a stalled
+    // batch get a stable code.
+    const directError = err => {
+      if (err.isNoResponders?.() || err.name === 'NoResponders') {
+        err.code = 'NO_RESPONDERS';
+      } else if (err.name === 'TimeoutError') {
+        err.code = 'TIMEOUT';
+      }
+      return err;
+    };
+
     // Helper: Process a single message
     const processMessage = async (send, jetMsg) => {
       try {
@@ -435,7 +457,6 @@ module.exports = function (RED) {
         fetchTask = null;
         activeMessages = messages;
         if (closing) messages.stop();
-
         let count = 0;
         for await (const jetMsg of messages) {
           // Check if paused during iteration
@@ -596,12 +617,7 @@ module.exports = function (RED) {
                 ? await jsm.direct.getMessage(streamName, query)
                 : await jsm.streams.getMessage(streamName, query);
             } catch (err) {
-              // 503 on the direct-get subject (stream without allow_direct):
-              // a RequestError whose cause is NoRespondersError, or the bare error.
-              if (err.isNoResponders?.() || err.name === 'NoResponders') {
-                err.code = 'NO_RESPONDERS';
-              }
-              throw err;
+              throw directError(err);
             }
 
             // null is a valid "no match" result, not a thrown error - a
@@ -625,6 +641,70 @@ module.exports = function (RED) {
               msg.headers = fromNats(storedMsg.header);
             }
             setGreenStatus(streamName);
+            break;
+          }
+
+          case 'get-batch':
+          case 'last-for': {
+            // Both read through the direct get API: the stream needs
+            // allow_direct. The count and the per-reply timeout are always set.
+            const max = capInt(msg.batchSize ?? config.batchSize, 10000);
+            if (!(max >= 1)) {
+              return coded(
+                'MAX_COUNT_REQUIRED',
+                'A max count of 1 or more is required'
+              );
+            }
+            const timeout =
+              capInt(msg.options?.expires ?? config.maxWait, 60000) || 1000;
+            const opts = { batch: max, timeout };
+            if (operation === 'get-batch') {
+              const hasSeq = msg.seq != null;
+              if (hasSeq === (msg.startTime != null)) {
+                return coded(
+                  'BAD_SELECTOR',
+                  'get-batch requires exactly one of msg.seq (number) or msg.startTime (ISO date string)'
+                );
+              }
+              if (hasSeq) opts.seq = parseInt(msg.seq, 10);
+              else opts.start_time = msg.startTime;
+              if (msg.filterSubject) opts.next_by_subj = msg.filterSubject;
+            } else {
+              const subjects = [].concat(msg.subjects ?? []);
+              if (!subjects.length) {
+                return coded(
+                  'BAD_SELECTOR',
+                  'last-for requires msg.subjects (string or array of subjects)'
+                );
+              }
+              opts.multi_last = subjects;
+              if (msg.upToSeq != null)
+                opts.up_to_seq = parseInt(msg.upToSeq, 10);
+              if (msg.upToTime != null) opts.up_to_time = msg.upToTime;
+            }
+            const rows = [];
+            try {
+              const iter =
+                operation === 'get-batch'
+                  ? await jsm.direct.getBatch(streamName, opts)
+                  : await jsm.direct.getLastMessagesFor(streamName, opts);
+              for await (const m of iter) {
+                rows.push({
+                  payload: fromMsg(m, parseMode),
+                  subject: m.subject,
+                  sequence: toNumber(m.seq),
+                  timestamp: m.timestamp,
+                  headers: m.header ? fromNats(m.header) : undefined,
+                });
+              }
+            } catch (err) {
+              throw directError(err);
+            }
+            msg.operation = operation;
+            msg.stream = streamName;
+            msg.payload = rows;
+            msg.count = rows.length;
+            setGreenStatus(`${rows.length} messages`);
             break;
           }
 
@@ -804,6 +884,26 @@ module.exports = function (RED) {
             break;
           }
 
+          case 'reset': {
+            const seq = msg.seq == null ? undefined : parseInt(msg.seq, 10);
+            if (Number.isNaN(seq)) {
+              return coded('INVALID_SEQ', 'msg.seq must be a stream sequence');
+            }
+            const result = await jsm.consumers.reset(
+              streamName,
+              consumerName,
+              seq
+            );
+            msg.payload = {
+              operation: 'reset',
+              consumer: consumerName,
+              success: true,
+              reset_seq: result.reset_seq,
+            };
+            setGreenStatus(`${consumerName} (reset)`);
+            break;
+          }
+
           case 'monitor': {
             // Get detailed consumer monitoring stats
             const consumerInfo = await jsm.consumers.info(
@@ -869,7 +969,9 @@ module.exports = function (RED) {
         const operation = msg.operation || config.operation || 'consume';
 
         // Stream management operations
-        if (operation === 'purge' || operation === 'get-message') {
+        if (
+          ['purge', 'get-message', 'get-batch', 'last-for'].includes(operation)
+        ) {
           done(await performStreamOperation(msg, send));
           return;
         }
@@ -884,6 +986,7 @@ module.exports = function (RED) {
             'list',
             'pause',
             'resume',
+            'reset',
             'monitor',
           ].includes(operation)
         ) {

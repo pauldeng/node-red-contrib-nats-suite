@@ -628,6 +628,17 @@ return ${JSON.stringify(formats)}.map(f => Object.keys(vals).map(k => ({ payload
             go('none'),
             rm('headers', { node: { requestManyMaxWait: 500 } }),
             go('headers'),
+            // 3.5.0: first reply timeout, and stop when quiet for a non-stall strategy
+            rm('first', {
+              node: { requestManyMaxWait: 3000, requestManyFirstTimeout: 200 },
+              subject: 'rm.silent',
+            }),
+            go('first'),
+            rm('quiet', {
+              node: { requestManyMaxWait: 3000, requestManyQuiet: 150 },
+              subject: 'rm.timer',
+            }),
+            go('quiet'),
           ];
         })(),
       ];
@@ -979,6 +990,20 @@ return ${JSON.stringify(formats)}.map(f => Object.keys(vals).map(k => ({ payload
         'X-Responder-Id': 'only-one',
         'X-Multi': ['a', 'b'],
       });
+    });
+
+    test('request-many: first reply timeout fails a silent request; stop when quiet ends a timer request early (nats.js 3.5.0)', async () => {
+      const run = async name => {
+        const started = Date.now();
+        const m = await fire(`rm-${name}`, x => x.tag === `rm-${name}`);
+        return { m, ms: Date.now() - started };
+      };
+      const [first, quiet] = await Promise.all([run('first'), run('quiet')]);
+      assert.equal(first.m.error?.code, 'TIMEOUT');
+      assert.ok(first.ms < 2000, `first ${first.ms}`);
+      // rm.timer answers at 0 and 300 ms: a 150 ms quiet time drops the second reply
+      assert.deepEqual(quiet.m.payload, ['r1']);
+      assert.ok(quiet.ms < 2000, `quiet ${quiet.ms}`);
     });
 
     test('tracing: the trace destination is sent and delivery and replies are unchanged; tracing off emits nothing', async () => {

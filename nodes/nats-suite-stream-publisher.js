@@ -137,6 +137,62 @@ module.exports = function (RED) {
       return ['*'];
     };
 
+    // Helper: the stream options added in nats-server 2.10-2.12, from the
+    // editor fields. Only fields that are set are returned, so an update never
+    // clears a setting the node does not manage. The JSON fields use the
+    // server's own key names (see the help), so nothing is mapped.
+    const JSON_FIELDS = [
+      ['republish', 'republish', false],
+      ['subjectTransform', 'subject_transform', false],
+      ['streamMetadata', 'metadata', false],
+      ['consumerLimits', 'consumer_limits', false],
+      ['mirror', 'mirror', false],
+      ['sources', 'sources', true],
+    ];
+    const advancedConfig = () => {
+      const c = {};
+      if (config.allowMsgCounter) c.allow_msg_counter = true;
+      if (config.subjectDeleteMarkerTtl) {
+        c.subject_delete_marker_ttl = parseDuration(
+          config.subjectDeleteMarkerTtl
+        );
+        if (!c.subject_delete_marker_ttl) {
+          throw Object.assign(
+            new Error(
+              `Invalid marker TTL "${config.subjectDeleteMarkerTtl}": use a number and s, m, h or d`
+            ),
+            { code: 'INVALID_STREAM_OPTION' }
+          );
+        }
+      }
+      for (const [prop, key, isArray] of JSON_FIELDS) {
+        const text = String(config[prop] ?? '').trim();
+        if (!text) continue;
+        let value;
+        try {
+          value = JSON.parse(text);
+        } catch {
+          value = undefined;
+        }
+        const ok =
+          value !== null &&
+          typeof value === 'object' &&
+          Array.isArray(value) === isArray;
+        if (!ok) {
+          throw Object.assign(
+            new Error(
+              `Invalid ${key}: expected a JSON ${isArray ? 'array' : 'object'}`
+            ),
+            { code: 'INVALID_STREAM_OPTION' }
+          );
+        }
+        c[key] = value;
+      }
+      // A mirror takes its subjects from the origin; the server rejects its own.
+      if (c.mirror) c.subjects = undefined;
+      return c;
+    };
+
     // Helper: Get or create stream. Concurrent callers (e.g. the fire-and-
     // forget init call racing an early input message) share one in-flight
     // call instead of each independently checking-then-creating the stream.
@@ -244,6 +300,7 @@ module.exports = function (RED) {
               allow_atomic: !!config.allowAtomic,
               persist_mode:
                 config.persistMode === 'async' ? 'async' : 'default',
+              ...advancedConfig(),
             };
 
             await jsm.streams.add(streamConfig);
@@ -287,7 +344,10 @@ module.exports = function (RED) {
 
     // Initialize stream only for publish operation when createOnInit is enabled
     const operation = config.operation || 'publish';
-    if (operation === 'publish' && config.createOnInit !== false) {
+    if (
+      (operation === 'publish' || operation === 'increment') &&
+      config.createOnInit !== false
+    ) {
       const initializeStream = async () => {
         try {
           await ensureStream();
@@ -433,6 +493,7 @@ module.exports = function (RED) {
                   msg.sealed !== undefined
                     ? msg.sealed
                     : config.sealed || false,
+                ...advancedConfig(),
               };
               if (isDebug) {
                 node.log(
@@ -640,6 +701,7 @@ module.exports = function (RED) {
                   msg.persistMode ||
                   config.persistMode ||
                   currentStream.config.persist_mode,
+                ...advancedConfig(),
               };
               if (isDebug) {
                 node.log(
@@ -926,7 +988,7 @@ module.exports = function (RED) {
         // Check if this is a stream management operation
         const operation = msg.operation || config.operation || 'publish';
 
-        if (operation !== 'publish') {
+        if (operation !== 'publish' && operation !== 'increment') {
           done(await performStreamOperation(msg, send));
           return;
         }
@@ -948,8 +1010,28 @@ module.exports = function (RED) {
           return;
         }
 
-        // Prepare payload
-        const payload = toPayload(msg.payload);
+        // Prepare payload. An increment (nats-server 2.12 counters) sends the
+        // amount as the Nats-Incr header and an empty body.
+        let incr;
+        if (operation === 'increment') {
+          const amount =
+            typeof msg.payload === 'number' && Number.isSafeInteger(msg.payload)
+              ? String(msg.payload)
+              : msg.payload;
+          if (typeof amount !== 'string' || !/^-?\d+$/.test(amount.trim())) {
+            done(
+              Object.assign(
+                new Error(
+                  'increment: msg.payload must be a decimal integer string such as "5" or "-2"'
+                ),
+                { code: 'INVALID_INCREMENT' }
+              )
+            );
+            return;
+          }
+          incr = amount.trim();
+        }
+        const payload = incr ? new Uint8Array(0) : toPayload(msg.payload);
 
         // Prepare headers if provided
         const msgHeaders = buildNatsHeaders(msg.headers);
@@ -960,7 +1042,11 @@ module.exports = function (RED) {
         const publishOptions = { ...msg.options };
         if (msgHeaders) publishOptions.headers = msgHeaders;
         if (msg._msgID !== undefined) publishOptions.msgID = msg._msgID;
-        if (publishOptions.schedule === undefined) {
+        if (incr) {
+          publishOptions.headers ??= natsHeaders();
+          publishOptions.headers.set('Nats-Incr', incr);
+        }
+        if (publishOptions.schedule === undefined && !incr) {
           if (config.scheduleType !== 'none' && !config.scheduleTarget) {
             node.warn(
               'Schedule Type is set but Delivery Target Subject is empty - publishing immediately without a schedule'
@@ -1029,6 +1115,8 @@ module.exports = function (RED) {
         msg.published = true;
         msg.subject = subject;
         msg._duplicate = pubAck.duplicate || false;
+        // PubAck.val (counter streams) is a decimal string the 3.5.0 types do not declare.
+        if (incr) msg.payload = pubAck.val;
 
         // Send message to output
         send(msg);

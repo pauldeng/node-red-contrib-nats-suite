@@ -260,6 +260,13 @@ module.exports = function (RED) {
         if (maxMessages > 0) requestManyOpts.maxMessages = maxMessages;
       }
 
+      // 3.5.0: fail when no first reply arrives in time; stop when quiet for
+      // the other strategies (stall has its own field above).
+      const firstTimeout = parseInt(config.requestManyFirstTimeout, 10);
+      if (firstTimeout > 0) requestManyOpts.timeout = firstTimeout;
+      const quiet = parseInt(config.requestManyQuiet, 10);
+      if (strategy !== 'stall' && quiet > 0) requestManyOpts.stall = quiet;
+
       if (strategy === 'stall') {
         const stallRaw =
           msg.requestManyStall !== undefined
@@ -327,7 +334,10 @@ module.exports = function (RED) {
       } catch (requestManyErr) {
         msg.error = {
           message: requestManyErr.message || 'Request Many failed',
-          code: requestManyErr.code || 'REQUEST_MANY_FAILED',
+          code:
+            requestManyErr instanceof TimeoutError
+              ? 'TIMEOUT'
+              : requestManyErr.code || 'REQUEST_MANY_FAILED',
         };
         node.status({
           fill: 'red',

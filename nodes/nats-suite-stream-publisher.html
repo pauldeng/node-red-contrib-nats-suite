@@ -1,4 +1,17 @@
 <script type="text/javascript">
+  // Empty is fine; otherwise a JSON object (or array) as text.
+  const streamPubJson = isArray =>
+    function (v) {
+      if (!String(v || '').trim()) return true;
+      try {
+        const j = JSON.parse(v);
+        return (
+          j !== null && typeof j === 'object' && Array.isArray(j) === isArray
+        );
+      } catch (e) {
+        return false;
+      }
+    };
   RED.nodes.registerType('nats-suite-stream-publisher', {
     category: 'NATS Suite',
     color: '#2FAF9C',
@@ -11,9 +24,10 @@
         validate: function (v) {
           const op = this.operation || 'publish';
           const needs =
-            op === 'publish'
+            op === 'publish' || op === 'increment'
               ? this.createOnInit
               : ['create', 'update', 'update-subjects'].includes(op);
+          if (String(this.mirror || '').trim()) return true; // a mirror takes no subjects
           return !needs || String(v).trim().length > 0;
         },
       },
@@ -67,6 +81,17 @@
       expectLastMsgID: { value: '' },
       expectLastSequence: { value: '' },
       persistMode: { value: 'default' },
+      allowMsgCounter: { value: false },
+      subjectDeleteMarkerTtl: {
+        value: '',
+        validate: v => !v || /^\d+[smhd]$/.test(v),
+      },
+      republish: { value: '', validate: streamPubJson(false) },
+      subjectTransform: { value: '', validate: streamPubJson(false) },
+      streamMetadata: { value: '', validate: streamPubJson(false) },
+      consumerLimits: { value: '', validate: streamPubJson(false) },
+      mirror: { value: '', validate: streamPubJson(false) },
+      sources: { value: '', validate: streamPubJson(true) },
     },
     inputs: 1,
     outputs: 1,
@@ -104,7 +129,7 @@
       const refresh = function () {
         const op = $('#node-input-operation').val();
         const creating =
-          op === 'publish'
+          op === 'publish' || op === 'increment'
             ? $('#node-input-createOnInit').is(':checked')
             : ['create', 'update', 'update-subjects'].includes(op);
         $('.stream-pub-row').each(function () {
@@ -142,7 +167,7 @@
     <div id="stream-pub-tab-props" style="display:none">
       <div
         class="form-row stream-pub-row"
-        data-ops="publish create update update-subjects info delete purge list batch-publish"
+        data-ops="publish increment create update update-subjects info delete purge list batch-publish"
       >
         <label for="node-input-server"
           ><i class="fa fa-server"></i> Server</label
@@ -151,13 +176,14 @@
       </div>
       <div
         class="form-row stream-pub-row"
-        data-ops="publish create update update-subjects info delete purge list batch-publish"
+        data-ops="publish increment create update update-subjects info delete purge list batch-publish"
       >
         <label for="node-input-operation"
           ><i class="fa fa-cogs"></i> Operation</label
         >
         <select id="node-input-operation">
           <option value="publish">Publish</option>
+          <option value="increment">Increment counter</option>
           <option value="create">Create stream</option>
           <option value="update">Update stream</option>
           <option value="update-subjects">Update subjects</option>
@@ -170,7 +196,7 @@
       </div>
       <div
         class="form-row stream-pub-row"
-        data-ops="publish create update update-subjects info delete purge batch-publish"
+        data-ops="publish increment create update update-subjects info delete purge batch-publish"
       >
         <label for="node-input-streamName"
           ><i class="fa fa-database"></i> Stream</label
@@ -181,7 +207,7 @@
           placeholder="sensor-data"
         />
       </div>
-      <div class="form-row stream-pub-row" data-ops="publish">
+      <div class="form-row stream-pub-row" data-ops="publish increment">
         <label for="node-input-defaultSubject"
           ><i class="fa fa-paper-plane"></i> Subject</label
         >
@@ -191,7 +217,7 @@
           placeholder="sensor.temperature"
         />
       </div>
-      <div class="form-row stream-pub-row" data-ops="publish">
+      <div class="form-row stream-pub-row" data-ops="publish increment">
         <input
           type="checkbox"
           id="node-input-createOnInit"
@@ -204,7 +230,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update update-subjects"
+        data-ops="publish increment create update update-subjects"
       >
         <label for="node-input-subjectPattern"
           ><i class="fa fa-filter"></i> Subjects</label
@@ -217,7 +243,7 @@
       </div>
       <div
         class="form-row stream-pub-row"
-        data-ops="publish create update update-subjects info delete purge list batch-publish"
+        data-ops="publish increment create update update-subjects info delete purge list batch-publish"
       >
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
         <input type="text" id="node-input-name" placeholder="Name" />
@@ -267,11 +293,11 @@
           placeholder="orders.processed"
         />
       </div>
-      <div class="form-row stream-pub-row" data-ops="publish">
+      <div class="form-row stream-pub-row" data-ops="publish increment">
         <label for="node-input-expectLastMsgID">Expect msg ID</label>
         <input type="text" id="node-input-expectLastMsgID" />
       </div>
-      <div class="form-row stream-pub-row" data-ops="publish">
+      <div class="form-row stream-pub-row" data-ops="publish increment">
         <label for="node-input-expectLastSequence">Expect seq</label>
         <input
           type="number"
@@ -283,7 +309,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-retention">Retention</label>
         <select id="node-input-retention">
@@ -296,7 +322,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-storage">Storage</label>
         <select id="node-input-storage">
@@ -307,7 +333,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-discard">Discard</label>
         <select id="node-input-discard">
@@ -318,7 +344,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-compression">Compression</label>
         <select id="node-input-compression">
@@ -329,7 +355,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-maxMessages">Max messages</label>
         <input
@@ -342,7 +368,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-maxBytes">Max bytes</label>
         <input
@@ -356,7 +382,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-maxAge">Max age</label>
         <input type="text" id="node-input-maxAge" placeholder="24h" />
@@ -364,7 +390,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-duplicateWindow">Dedup window</label>
         <input type="text" id="node-input-duplicateWindow" placeholder="2m" />
@@ -373,7 +399,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-maxConsumers">Max consumers</label>
         <input
@@ -386,7 +412,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-maxMsgsPerSubject">Max / subject</label>
         <input
@@ -399,7 +425,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-maxMsgSize">Max msg size</label>
         <input
@@ -413,7 +439,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-replicas">Replicas</label>
         <input
@@ -429,7 +455,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <label for="node-input-persistMode">Persist mode</label>
         <select id="node-input-persistMode">
@@ -440,7 +466,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <input
           type="checkbox"
@@ -455,7 +481,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <input
           type="checkbox"
@@ -470,7 +496,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <input
           type="checkbox"
@@ -482,7 +508,7 @@
       <div
         class="form-row stream-pub-row"
         data-create="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <input
           type="checkbox"
@@ -497,7 +523,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <input
           type="checkbox"
@@ -512,7 +538,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <input
           type="checkbox"
@@ -527,7 +553,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <input
           type="checkbox"
@@ -542,7 +568,7 @@
         class="form-row stream-pub-row"
         data-create="1"
         data-fixed="1"
-        data-ops="publish create update"
+        data-ops="publish increment create update"
       >
         <input
           type="checkbox"
@@ -552,6 +578,106 @@
         <label for="node-input-allowAtomic" style="width: auto"
           >Allow atomic batch</label
         >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish increment create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-allowMsgCounter"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-allowMsgCounter" style="width: auto"
+          >Counter stream</label
+        >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish increment create update"
+      >
+        <label for="node-input-subjectDeleteMarkerTtl">Marker TTL</label>
+        <input
+          type="text"
+          id="node-input-subjectDeleteMarkerTtl"
+          placeholder="1m"
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish increment create update"
+      >
+        <label for="node-input-republish">Republish</label>
+        <input
+          type="text"
+          id="node-input-republish"
+          placeholder='{"src":"a.>","dest":"b.>","headers_only":false}'
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish increment create update"
+      >
+        <label for="node-input-subjectTransform">Transform</label>
+        <input
+          type="text"
+          id="node-input-subjectTransform"
+          placeholder='{"src":"a.>","dest":"b.>"}'
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish increment create update"
+      >
+        <label for="node-input-streamMetadata">Metadata</label>
+        <input
+          type="text"
+          id="node-input-streamMetadata"
+          placeholder='{"team":"ops"}'
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish increment create update"
+      >
+        <label for="node-input-consumerLimits">Consumer limits</label>
+        <input
+          type="text"
+          id="node-input-consumerLimits"
+          placeholder='{"inactive_threshold":60000000000,"max_ack_pending":100}'
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish increment create update"
+      >
+        <label for="node-input-mirror">Mirror</label>
+        <input
+          type="text"
+          id="node-input-mirror"
+          placeholder='{"name":"ORIGIN"}'
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish increment create update"
+      >
+        <label for="node-input-sources">Sources</label>
+        <input
+          type="text"
+          id="node-input-sources"
+          placeholder='[{"name":"ORIGIN"}]'
+        />
       </div>
     </div>
   </div>
@@ -572,7 +698,7 @@ Publishes messages to a JetStream stream, or manages streams (create, update, in
 : cancelSchedule (object, optional) : alias for `msg.options.cancelSchedule`
 : expectLastMsgID (string, optional) : reject the publish unless the stream's last message ID matches; overrides Expect msg ID
 : expectLastSequence (number, optional) : reject the publish unless the stream's last sequence matches; overrides Expect seq
-: operation (string, optional) : `create`, `update`, `update-subjects`, `info`, `delete`, `purge`, `list`, `batch-publish`; overrides the Operation field
+: operation (string, optional) : `increment`, `create`, `update`, `update-subjects`, `info`, `delete`, `purge`, `list`, `batch-publish`; overrides the Operation field
 : stream (string, optional) : stream name; overrides the Stream field
 : subjects (string[] | string, optional) : subjects of the stream, for create and update
 : retention, maxMessages, maxBytes, maxAge : stream limits, for create and update
@@ -603,6 +729,12 @@ Publishes messages to a JetStream stream, or manages streams (create, update, in
 **Schedule** (publish): one time (ISO date) or recurring (cron with 6 fields) delayed delivery to the Target subject. It needs "Allow message schedules" on the stream and nats-server 2.14.0 or later. A `msg.schedule` or `msg.options.schedule` always wins. For `every`, `rollup`, `ttl` or a schedule set at run time, use `msg.schedule`.
 
 **Expect msg ID and Expect seq** reject the publish unless the stream state matches. `msg.options.expect` always wins.
+
+**Increment counter.** Send `msg.payload` as a decimal string, such as `"5"` or `"-2"`; it goes out as the `Nats-Incr` header with an empty body. The result is the running total as a decimal string in `msg.payload` (it can be larger than 2^53). Needs "Counter stream" on the stream, created at start or by Create (nats-server 2.12 or later). The server rejects a counter stream with Discard new, a retention other than Limits, or message TTL, and the node reports its error.
+
+**Marker TTL** keeps a delete marker for that long after a subject's last message expires (nats-server 2.11 or later; needs "Allow message TTL").
+
+**Republish, Transform, Metadata, Consumer limits, Mirror, Sources** are JSON text in the server's own field names (empty = not set), used by Create, Update and "Create stream if missing": Republish `{src, dest, headers_only}`, Transform `{src, dest}`, Metadata `{"key": "text"}`, Consumer limits `{inactive_threshold (ns), max_ack_pending}`, Mirror `{name, ...}` (cannot change later, the stream takes no subjects), Sources an array `[{name, ...}]`. See [JetStream streams](https://docs.nats.io/nats-concepts/jetstream/streams) (nats-server 2.10 or later).
 
 **Allow direct get** lets the "stream consume" node read a message by sequence with the faster direct path.
 

@@ -1063,3 +1063,228 @@ describe('stream-publisher lifecycle', () => {
     assert.deepEqual(info.state.subjects, { [A]: 1, [B]: 1 });
   });
 });
+
+describe('stream-publisher counters and advanced options', () => {
+  let nats, red, nc, jsm, js;
+  const id = uid();
+  const S = s => `SX${id}${s}`;
+  const subj = s => `sx.${id}.${s}`;
+  before(async () => {
+    nats = await startNats();
+    red = await startNodeRed({ packageDir });
+    nc = await connect({ servers: nats.url });
+    jsm = await jetstreamManager(nc);
+    js = jetstream(nc);
+    // The mirror and source origin.
+    await jsm.streams.add({
+      name: S('ORIGIN'),
+      subjects: [subj('origin.>')],
+      storage: 'memory',
+    });
+    const node = (nid, cfg) => ({
+      id: `n-${nid}`,
+      type: 'nats-suite-stream-publisher',
+      z: 'tab',
+      server: 'srv',
+      storage: 'memory',
+      scheduleType: 'none',
+      ...cfg,
+      wires: [['dbg']],
+    });
+    const inj = (iid, to, props) => ({
+      id: `i-${iid}`,
+      type: 'inject',
+      z: 'tab',
+      props: props.map(([p, v, vt]) => ({ p, v, vt })),
+      once: false,
+      wires: [[`n-${to}`]],
+    });
+    const created = { operation: 'create' };
+    await red.deploy([
+      { id: 'tab', type: 'tab', label: 'sx' },
+      {
+        id: 'srv',
+        type: 'nats-suite-server',
+        server: nats.url,
+        authMethod: 'none',
+        timeout: 10000,
+      },
+      ...['dbg', 'dbgc'].map(d => ({
+        id: d,
+        type: 'debug',
+        z: 'tab',
+        active: true,
+        complete: 'true',
+        wires: [],
+      })),
+      {
+        id: 'n-catch',
+        type: 'catch',
+        z: 'tab',
+        scope: null,
+        wires: [['dbgc']],
+      },
+      node('cnt', {
+        operation: 'increment',
+        streamName: S('CNT'),
+        subjectPattern: subj('cnt.>'),
+        defaultSubject: subj('cnt.a'),
+        allowMsgCounter: true,
+      }),
+      ...['5', '-2', '9007199254740993', 'abc', '1.5'].map((v, i) =>
+        inj(`inc${i}`, 'cnt', [['payload', v, 'str']])
+      ),
+      inj('incnum', 'cnt', [['payload', '7', 'num']]),
+      node('badcnt', {
+        ...created,
+        streamName: S('BADCNT'),
+        subjectPattern: subj('badcnt.>'),
+        retention: 'workqueue',
+        allowMsgCounter: true,
+      }),
+      inj('badcnt', 'badcnt', []),
+      node('opts', {
+        ...created,
+        streamName: S('OPTS'),
+        subjectPattern: subj('opts.>'),
+        allowMsgTtl: true,
+        subjectDeleteMarkerTtl: '1m',
+        republish: JSON.stringify({
+          src: subj('opts.>'),
+          dest: subj('rp.>'),
+          headers_only: true,
+        }),
+        subjectTransform: JSON.stringify({
+          src: subj('opts.in.>'),
+          dest: subj('opts.out.>'),
+        }),
+        streamMetadata: '{"team":"ops"}',
+        consumerLimits:
+          '{"inactive_threshold":60000000000,"max_ack_pending":7}',
+      }),
+      inj('opts', 'opts', []),
+      node('badjson', {
+        ...created,
+        streamName: S('BADJSON'),
+        subjectPattern: subj('badjson.>'),
+        sources: '{"name":"x"}',
+      }),
+      inj('badjson', 'badjson', []),
+      node('badttl', {
+        ...created,
+        streamName: S('BADTTL'),
+        subjectPattern: subj('badttl.>'),
+        allowMsgTtl: true,
+        subjectDeleteMarkerTtl: 'soon',
+      }),
+      inj('badttl', 'badttl', []),
+      node('mirror', {
+        ...created,
+        streamName: S('MIRROR'),
+        mirror: JSON.stringify({ name: S('ORIGIN') }),
+      }),
+      inj('mirror', 'mirror', []),
+      node('src', {
+        ...created,
+        streamName: S('SRC'),
+        subjectPattern: subj('src.>'),
+        sources: JSON.stringify([{ name: S('ORIGIN') }]),
+      }),
+      inj('src', 'src', []),
+    ]);
+  });
+  after(async () => {
+    try {
+      await nc?.close();
+    } finally {
+      try {
+        await red?.stop();
+      } finally {
+        await nats?.stop();
+      }
+    }
+  });
+
+  const out = async (iid, dbg) =>
+    (
+      await Promise.all([
+        red.waitForDebug(d => d.id === dbg),
+        red.inject(`i-${iid}`),
+      ])
+    )[0].msg;
+
+  test('counter: increments are decimal strings beyond 2^53, the body is empty, bad amounts are rejected', async () => {
+    const vals = [];
+    for (const i of ['inc0', 'inc1', 'inc2'])
+      vals.push((await out(i, 'dbg')).payload);
+    assert.deepEqual(vals, ['5', '3', '9007199254740996']);
+    assert.equal(
+      (await jsm.streams.info(S('CNT'))).config.allow_msg_counter,
+      true
+    );
+    assert.equal((await out('incnum', 'dbg')).payload, '9007199254741003');
+    const m = await jsm.streams.getMessage(S('CNT'), {
+      last_by_subj: subj('cnt.a'),
+    });
+    assert.equal(m.data.length > 0, true); // the server stores the running total
+    assert.equal(JSON.parse(td.decode(m.data)).val, '9007199254741003');
+    for (const i of ['inc3', 'inc4'])
+      assert.equal((await out(i, 'dbgc')).error.code, 'INVALID_INCREMENT', i);
+  });
+
+  test('counter: a stream option the server rejects reports its error', async () => {
+    const c = await out('badcnt', 'dbgc');
+    assert.match(
+      c.error.message,
+      /counter stream can only use limits retention/
+    );
+  });
+
+  test('advanced options: marker TTL, republish, subject transform, metadata, consumer limits', async () => {
+    const r = await out('opts', 'dbg');
+    assert.equal(r.payload.success, true);
+    const cfg = (await jsm.streams.info(S('OPTS'))).config;
+    assert.equal(cfg.subject_delete_marker_ttl, 60e9);
+    assert.deepEqual(cfg.republish, {
+      src: subj('opts.>'),
+      dest: subj('rp.>'),
+      headers_only: true,
+    });
+    assert.deepEqual(cfg.subject_transform, {
+      src: subj('opts.in.>'),
+      dest: subj('opts.out.>'),
+    });
+    assert.deepEqual(cfg.metadata.team, 'ops');
+    assert.equal(cfg.consumer_limits.max_ack_pending, 7);
+    // The republish setting works: a published message appears on dest.
+    const sub = nc.subscribe(subj('rp.x'));
+    await js.publish(subj('opts.x'), 'hi');
+    const [rep] = await Promise.all([sub[Symbol.asyncIterator]().next()]);
+    assert.equal(rep.value.subject, subj('rp.x'));
+    sub.unsubscribe();
+  });
+
+  test('advanced options: invalid JSON and marker TTL are rejected with INVALID_STREAM_OPTION', async () => {
+    const a = await out('badjson', 'dbgc');
+    assert.equal(a.error.code, 'INVALID_STREAM_OPTION');
+    assert.match(a.error.message, /sources: expected a JSON array/);
+    const b = await out('badttl', 'dbgc');
+    assert.equal(b.error.code, 'INVALID_STREAM_OPTION');
+    await assert.rejects(jsm.streams.info(S('BADJSON')), /not found/);
+  });
+
+  test('mirror and sources: messages from the origin arrive', async () => {
+    await out('mirror', 'dbg');
+    await out('src', 'dbg');
+    assert.equal(
+      (await jsm.streams.info(S('MIRROR'))).config.mirror.name,
+      S('ORIGIN')
+    );
+    await js.publish(subj('origin.a'), 'from-origin');
+    for (const name of ['MIRROR', 'SRC']) {
+      const c = await js.consumers.get(S(name));
+      const m = await c.next({ expires: 5000 });
+      assert.equal(td.decode(m.data), 'from-origin', name);
+    }
+  });
+});

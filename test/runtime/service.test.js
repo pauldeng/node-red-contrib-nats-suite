@@ -245,6 +245,8 @@ describe('service', () => {
   const S4 = `s4${uid()}`; // manual start/stop
   const S5 = `s5${uid()}`; // respondError/respond/stats
   const S6 = `s6${uid()}`; // reserved, positive case
+  const SP = `sp${uid()}`; // discovery prefix (3.5.0)
+  const PFX = `pfx${uid()}`;
   const SB = `sb${uid()}`; // invalid version
   const SR = `sr${uid()}`; // reserved
   const custom = `custom${uid()}.request`;
@@ -313,6 +315,16 @@ describe('service', () => {
          } else msg.respond('fine');
          return null;`
       ),
+      // discovery prefix: the service answers under PFX instead of $SRV
+      svc('sp', SP, { discoveryPrefix: PFX }),
+      node('dpfx', {
+        mode: 'discover',
+        discoveryFilter: SP,
+        discoveryPrefix: PFX,
+      }),
+      node('dnopfx', { mode: 'discover', discoveryFilter: SP }),
+      inject('dpfx', 'dpfx', [['payload', '', 'str']]),
+      inject('dnopfx', 'dnopfx', [['payload', '', 'str']]),
       // discovery modes
       node('disc', { mode: 'discover', discoveryFilter: S1 }),
       node('legacy', { mode: 'discover', serviceName: S2 }),
@@ -368,6 +380,7 @@ describe('service', () => {
       running('s2', S2),
       running('s3', S3),
       running('s5', S5),
+      running('sp', SP),
       running('srv3', S6),
       red.deploy(flow),
     ]);
@@ -495,6 +508,18 @@ describe('service', () => {
       caughtBy('badop', 'Unknown operation: not-a-real-operation')
     );
     assert.equal(bad.payload, 'x'); // the original msg survives into Catch
+  });
+
+  test('discovery prefix: the service answers under its prefix, not $SRV (nats.js 3.5.0)', async () => {
+    const found = await pass('dpfx', m => m.operation === 'discover');
+    assert.deepEqual(
+      found.payload.map(s => s.name),
+      [SP]
+    );
+    await noInstance(SP); // nothing under $SRV
+    // Without the prefix the node asks $SRV and nothing answers.
+    const none = await fire('dnopfx', m => m.error?.source?.id === 'n-dnopfx');
+    assert.match(none.error.message, /no responders/i);
   });
 
   test('group endpoint: only under the group prefix; reset zeroes the library stats', async () => {

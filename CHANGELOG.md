@@ -11,6 +11,10 @@ The package no longer starts a NATS server inside Node-RED. Run `nats-server` yo
 
 After the upgrade, a flow that contains the node shows it as an unknown type. Delete the node. Point the `nats-suite-server` config node at your own server.
 
+#### Removed: `stream-consumer` Pinned client priority
+
+- `stream-consumer`: the Pinned client priority is removed. The node starts a new pull for each message, so the pin was lost and later pulls waited for the priority timeout. A node set to it shows `error: pinned not supported`. Use Overflow or Prioritized, or no priority group.
+
 #### Removed: push consumer creation
 
 `stream-consumer` `create` no longer reads `msg.deliverSubject`. That made a push consumer, which NATS calls legacy and which this node cannot read (it pulls). Create pull consumers. A full consumer config in `msg.config` is still sent as is.
@@ -25,6 +29,20 @@ After the upgrade, a flow that contains the node shows it as an unknown type. De
 - **Headers:** names such as `__proto__` and `constructor` are plain header names on every path (subscribe, stream-consumer, publish, stream-publisher, object store). An array value in `msg.headers` is sent as several values; several received values arrive as an array (object-get/put previously kept only the last). `stream-publisher` drops `Nats-Stream-Source` so a message forwarded from a sourced stream is accepted by nats-server 2.15 and later. An object-store watch event with headers no longer stops the watcher.
 - **`msg` overrides are capped:** `msg.requestManyMaxWait` and `msg.requestManyStall` 60000 ms, `msg.requestManyMaxMessages` 10000, stream-consumer `msg.batchSize`/`msg.options.max_messages` 10000 and `msg.options.expires` 60000 ms.
 - No node starts a child process or writes a file.
+
+#### New: stream counters and stream options
+
+- `stream-publisher`: counter streams and an "Increment counter" operation (nats-server 2.12; the total is a decimal string, exact beyond 2^53), delete marker TTL, republish, subject transform, metadata, consumer limits, mirror and sources (JSON fields with the server's key names).
+
+#### New: request many first reply timeout, discovery prefix, KV TTL labels
+
+- `publish` Request many: optional "First reply" timeout and "Quiet time" (Advanced tab, empty by default).
+- `service`: optional "Prefix" (discovery prefix) (Advanced tab, empty = `$SRV`).
+- `kv-put`: the `create` field is now labelled "Value TTL" (it is the TTL of the new value) and the bucket field "Marker TTL" (delete marker TTL). Property names are unchanged.
+
+#### New: consumer reset, batch get
+
+- `stream-consumer`: operations "Reset consumer" (server 2.14), "Get batch" and "Last for subjects" (direct get, server 2.11; required max count and per-reply timeout, one output message with an array payload).
 
 ### 1.0.1 – Release and CI hardening
 

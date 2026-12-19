@@ -37,7 +37,13 @@
     outputLabels: 'message',
     label: function () {
       const op = this.operation || 'consume';
-      const onStream = ['list', 'purge', 'get-message'].includes(op);
+      const onStream = [
+        'list',
+        'purge',
+        'get-message',
+        'get-batch',
+        'last-for',
+      ].includes(op);
       const target = (onStream ? this.streamName : this.consumerName) || '';
       return this.name || `stream ${op} ${target}`.trim();
     },
@@ -104,7 +110,7 @@
     <div id="stream-con-tab-props" style="display:none">
       <div
         class="form-row stream-con-row"
-        data-ops="consume create info delete list pause resume monitor purge get-message"
+        data-ops="consume create info delete list pause resume reset monitor purge get-message get-batch last-for"
       >
         <label for="node-input-server"
           ><i class="fa fa-server"></i> Server</label
@@ -113,7 +119,7 @@
       </div>
       <div
         class="form-row stream-con-row"
-        data-ops="consume create info delete list pause resume monitor purge get-message"
+        data-ops="consume create info delete list pause resume reset monitor purge get-message get-batch last-for"
       >
         <label for="node-input-operation"
           ><i class="fa fa-cogs"></i> Operation</label
@@ -126,14 +132,17 @@
           <option value="list">List consumers</option>
           <option value="pause">Pause consumer</option>
           <option value="resume">Resume consumer</option>
+          <option value="reset">Reset consumer</option>
           <option value="monitor">Monitor stats</option>
           <option value="purge">Purge stream</option>
           <option value="get-message">Get message</option>
+          <option value="get-batch">Get batch</option>
+          <option value="last-for">Last for subjects</option>
         </select>
       </div>
       <div
         class="form-row stream-con-row"
-        data-ops="consume create info delete list pause resume monitor purge get-message"
+        data-ops="consume create info delete list pause resume reset monitor purge get-message get-batch last-for"
       >
         <label for="node-input-streamName"
           ><i class="fa fa-database"></i> Stream</label
@@ -146,7 +155,7 @@
       </div>
       <div
         class="form-row stream-con-row"
-        data-ops="consume create info delete pause resume monitor"
+        data-ops="consume create info delete pause resume reset monitor"
       >
         <label for="node-input-consumerName"
           ><i class="fa fa-user"></i> Consumer</label
@@ -177,7 +186,10 @@
           >Use direct get</label
         >
       </div>
-      <div class="form-row stream-con-row" data-ops="consume get-message">
+      <div
+        class="form-row stream-con-row"
+        data-ops="consume get-message get-batch last-for"
+      >
         <label for="node-input-dataformat"
           ><i class="fa fa-file-code-o"></i> Output</label
         >
@@ -190,7 +202,7 @@
       </div>
       <div
         class="form-row stream-con-row"
-        data-ops="consume create info delete list pause resume monitor purge get-message"
+        data-ops="consume create info delete list pause resume reset monitor purge get-message get-batch last-for"
       >
         <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
         <input type="text" id="node-input-name" placeholder="Name" />
@@ -208,7 +220,10 @@
           <option value="none">None</option>
         </select>
       </div>
-      <div class="form-row stream-con-row" data-ops="consume">
+      <div
+        class="form-row stream-con-row"
+        data-ops="consume get-batch last-for"
+      >
         <label for="node-input-batchSize">Batch size</label>
         <input
           type="number"
@@ -218,7 +233,10 @@
           min="1"
         />
       </div>
-      <div class="form-row stream-con-row" data-ops="consume">
+      <div
+        class="form-row stream-con-row"
+        data-ops="consume get-batch last-for"
+      >
         <label for="node-input-maxWait">Max wait</label>
         <input
           type="number"
@@ -359,7 +377,6 @@
         <select id="node-input-priorityPolicy">
           <option value="none">None</option>
           <option value="overflow">Overflow</option>
-          <option value="pinned_client">Pinned client</option>
           <option value="prioritized">Prioritized</option>
         </select>
       </div>
@@ -417,7 +434,11 @@ Pulls messages from a JetStream consumer, with acknowledgment control, and manag
 : options (object, optional) : native create, stream info/purge or fetch options
 : batchSize (number, optional) : messages per pull, at most 10000
 : until (string, optional) : ISO date and time for pause; empty pauses without end
-: seq (number, optional) : Get message - the stream sequence
+: seq (number, optional) : Get message and Get batch - the stream sequence; Reset - the sequence to restart at (empty keeps the ack floor)
+: startTime (string, optional) : Get batch - start at this ISO date and time instead of `seq`
+: filterSubject (string, optional) : Get batch - only messages of this subject
+: subjects (string or array, optional) : Last for subjects - the subjects, wildcards allowed
+: upToSeq, upToTime (optional) : Last for subjects - ignore messages after this sequence or time
 : lastBySubject (string, optional) : Get message - the last message of this subject (use one of `seq` or `lastBySubject`)
 : useDirectGet (boolean, optional) : Get message - overrides "Use direct get"
 : priorityGroups, priorityPolicy, priorityTimeout (string, optional) : create - override the Priority fields
@@ -461,7 +482,11 @@ Delivery is at least once, so a duplicate is possible: make the flow safe to rep
 
 **Get message** reads one stored message by sequence or by the last message of a subject, without a consumer. "Use direct get" is faster and needs "Allow direct get" on the stream; the server rejects the request otherwise, with no fallback. A missing message is an error.
 
+**Reset.** Restarts a consumer from a stream sequence without deleting it. Needs nats-server 2.14 and a consumer with Deliver policy All, By start sequence or By start time.
+
+**Get batch** and **Last for subjects** read stored messages without a consumer, with the direct get API (nats-server 2.11, "Allow direct get" on the stream; the error is `NO_RESPONDERS` otherwise). The output is one message whose `msg.payload` is an array of `{ payload, subject, sequence, timestamp, headers }`, and `msg.count`. Batch size is the required maximum count (at most 10000); Max wait is the wait for each reply, so a stalled batch fails with `TIMEOUT`. Get batch starts at `msg.seq` or `msg.startTime`; Last for subjects returns the last message of each subject in `msg.subjects`.
+
 **Status.** "connected" (green), "running" (green, no messages for now), "connecting" (yellow ring), "disconnected" (red ring), "paused" (yellow ring), "error: ..." (red ring).
 
-See [JetStream consumers](https://docs.nats.io/nats-concepts/jetstream/consumers).
+See [JetStream consumers](https://docs.nats.io/nats-concepts/jetstream/consumers) and [direct get](https://docs.nats.io/using-nats/developer/develop_jetstream/model_deep_dive).
 </script>

@@ -38,6 +38,8 @@ module.exports = function (RED) {
     let healthCheckInterval = null;
 
     const serviceName = config.serviceName || 'default-service';
+    // 3.5.0: discovery subjects under this prefix instead of $SRV (empty = $SRV)
+    const discoveryPrefix = (config.discoveryPrefix || '').trim() || undefined;
     const endpoint = config.endpoint || 'process';
     const subject =
       config.endpointSubject ||
@@ -123,6 +125,7 @@ module.exports = function (RED) {
           version: version,
           description: description,
           queue: config.queueGroup || serviceName,
+          prefix: discoveryPrefix,
         };
 
         // Add metadata if configured
@@ -318,7 +321,7 @@ module.exports = function (RED) {
       const services = [];
 
       // Get service client
-      const client = new Svcm(nc).client();
+      const client = new Svcm(nc).client(undefined, discoveryPrefix);
 
       // Use info() for discovery - it returns service information
       const filter = serviceName === '*' ? undefined : serviceName;
@@ -348,7 +351,7 @@ module.exports = function (RED) {
       const stats = [];
 
       // Get service client
-      const client = new Svcm(nc).client();
+      const client = new Svcm(nc).client(undefined, discoveryPrefix);
 
       // Get stats for services using async iterator
       const filter = serviceName === '*' ? undefined : serviceName;
@@ -963,7 +966,7 @@ module.exports = function (RED) {
           case 'ping': {
             const pingServiceName = msg.serviceName || discoveryFilter;
             nc = await node.serverConfig.getConnection();
-            const client = new Svcm(nc).client();
+            const client = new Svcm(nc).client(undefined, discoveryPrefix);
             const pingResults = [];
             const filter =
               pingServiceName === '*' || !pingServiceName
