@@ -79,8 +79,8 @@ module.exports = function (RED) {
 
     // Helper: Start watching the bucket for object changes. Mirrors
     // nats-suite-kv-get.js's startWatch/stopWatch shape exactly.
-    const startWatch = () => {
-      if (isWatching) return Promise.resolve();
+    const startWatch = async () => {
+      if (isWatching) return;
       if (pendingWatchStart) return pendingWatchStart;
 
       pendingWatchStart = (async () => {

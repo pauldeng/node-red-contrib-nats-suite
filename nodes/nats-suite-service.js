@@ -1,5 +1,6 @@
 'use strict';
 
+const { setTimeout: sleep } = require('timers/promises');
 const { Svcm } = require('@nats-io/services');
 const { jetstreamManager } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
@@ -21,6 +22,7 @@ module.exports = function (RED) {
     let nc = null;
     let service = null;
     let closing = false;
+    let healthWaitAbort = null;
     const isDebug = !!config.debug;
 
     // Service state
@@ -805,12 +807,20 @@ module.exports = function (RED) {
             // must not wait forever. performHealthCheck reports disconnected
             // if we still aren't up when the deadline fires.
             const deadlineMs = this.serverConfig.connectTimeout || 10000;
-            await Promise.race([
-              this.serverConfig.getConnection().catch(() => {}),
-              new Promise(resolve => {
-                setTimeout(resolve, deadlineMs);
-              }),
-            ]);
+            healthWaitAbort = new AbortController();
+            try {
+              await Promise.race([
+                Promise.allSettled([this.serverConfig.getConnection()]),
+                Promise.allSettled([
+                  sleep(deadlineMs, undefined, {
+                    signal: healthWaitAbort.signal,
+                  }),
+                ]),
+              ]);
+            } finally {
+              healthWaitAbort.abort();
+              healthWaitAbort = null;
+            }
             if (!closing) await performHealthCheck();
           } catch (err) {
             if (!closing)
@@ -1021,6 +1031,7 @@ module.exports = function (RED) {
 
     node.on('close', async function (done) {
       closing = true;
+      if (healthWaitAbort) healthWaitAbort.abort();
       if (healthCheckInterval) {
         clearInterval(healthCheckInterval);
         healthCheckInterval = null;

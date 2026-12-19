@@ -178,8 +178,8 @@ module.exports = function (RED) {
     };
 
     // Helper: Start watching keys
-    const startWatch = () => {
-      if (isWatching) return Promise.resolve();
+    const startWatch = async () => {
+      if (isWatching) return;
       if (pendingWatchStart) return pendingWatchStart;
 
       pendingWatchStart = (async () => {

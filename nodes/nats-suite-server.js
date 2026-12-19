@@ -1,6 +1,8 @@
 const { connect } = require('@nats-io/transport-node');
 const { jwtAuthenticator, nkeyAuthenticator } = require('@nats-io/nats-core');
 const fs = require('fs');
+const { once } = require('events');
+const { setTimeout: sleep } = require('timers/promises');
 
 module.exports = function (RED) {
   function NatsServerNode(n) {
@@ -341,26 +343,28 @@ module.exports = function (RED) {
     };
 
     let closing = false;
-    let retryTimer = null;
-    let retryWake = null;
+    let retryAbort = null;
     let cancelDial = null;
     const closeError = () => new Error('NATS server node is closing');
-    const waitForRetry = () => {
-      if (closing) return Promise.reject(closeError());
-      return new Promise(resolve => {
-        retryWake = resolve;
+    const waitForRetry = async () => {
+      if (closing) throw closeError();
+      retryAbort = new AbortController();
+      try {
         // Same jitter size as the native client's own default (non-TLS)
         // reconnect delay, so many config nodes retrying an unreachable
         // broker at Node-RED startup don't all hammer it in lockstep every
         // second (the native client itself jitters up to 1000ms for TLS,
         // but this pre-first-connect loop doesn't need to match that).
         const jitter = Math.floor(Math.random() * 100);
-        retryTimer = setTimeout(() => {
-          retryTimer = null;
-          retryWake = null;
-          resolve();
-        }, ConnectionOptions.reconnectTimeWait + jitter);
-      });
+        await sleep(ConnectionOptions.reconnectTimeWait + jitter, undefined, {
+          signal: retryAbort.signal,
+        });
+      } catch (err) {
+        // close() aborts the wait; the loop then sees `closing`.
+        if (err.name !== 'AbortError') throw err;
+      } finally {
+        retryAbort = null;
+      }
     };
 
     const connectNats = async () => {
@@ -427,9 +431,12 @@ module.exports = function (RED) {
             // Node-RED close callback never waits on a dead broker, and close
             // any late connection if the dial wins after shutdown.
             cancelDial = null;
-            const cancelled = new Promise((_, reject) => {
-              cancelDial = () => reject(closeError());
-            });
+            const cancel = new AbortController();
+            cancelDial = () => cancel.abort();
+            const cancelled = (async () => {
+              await once(cancel.signal, 'abort');
+              return null; // never rejects; handled after the race below
+            })();
             void (async () => {
               try {
                 const connection = await dial;
@@ -439,8 +446,8 @@ module.exports = function (RED) {
               }
             })();
             const connection = await Promise.race([dial, cancelled]);
-            if (closing) {
-              await connection.close();
+            if (closing || !connection) {
+              await connection?.close();
               throw closeError();
             }
             this.connection = connection;
@@ -502,8 +509,8 @@ module.exports = function (RED) {
     let pendingConnect = null;
     let deferredCloseTimer = null;
     let deferredClosePromise = null;
-    const connectOnce = () => {
-      if (this.connection) return Promise.resolve(this.connection);
+    const connectOnce = async () => {
+      if (this.connection) return this.connection;
       if (!pendingConnect) {
         pendingConnect = (async () => {
           try {
@@ -684,17 +691,18 @@ module.exports = function (RED) {
     };
 
     const closeConnection = async connection => {
+      // allSettled swallows a failing drain/close; the timeout bounds a hung one.
       const bounded = async (promise, timeout = 1000) => {
-        let timer;
+        const ac = new AbortController();
         try {
           await Promise.race([
-            Promise.resolve(promise).catch(() => {}),
-            new Promise(resolve => {
-              timer = setTimeout(resolve, timeout);
-            }),
+            Promise.allSettled([promise]),
+            Promise.allSettled([
+              sleep(timeout, undefined, { signal: ac.signal }),
+            ]),
           ]);
         } finally {
-          clearTimeout(timer);
+          ac.abort();
         }
       };
       if (!connection || connection.isClosed()) return;
@@ -707,19 +715,11 @@ module.exports = function (RED) {
 
       closing = true;
       if (cancelDial) cancelDial();
-      if (retryTimer) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      if (retryWake) {
-        const wake = retryWake;
-        retryWake = null;
-        wake();
-      }
+      if (retryAbort) retryAbort.abort();
 
       // Let the single-flight acquisition observe closing before completing
       // node shutdown. A late dial is separately closed by its handler above.
-      if (pendingConnect) await pendingConnect.catch(() => {});
+      if (pendingConnect) await Promise.allSettled([pendingConnect]);
 
       if (deferredCloseTimer) {
         clearTimeout(deferredCloseTimer);
