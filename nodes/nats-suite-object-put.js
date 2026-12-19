@@ -24,7 +24,7 @@ module.exports = function (RED) {
     this.compression = !!config.compression;
 
     let objectStore = null;
-    const isDebug = config.debug || this.serverConfig.debug || false;
+    const isDebug = this.serverConfig.debug || false;
 
     // Shared by put/delete/link - the "object name" field is resolved the
     // same way regardless of which of those three operations is running.
@@ -210,7 +210,7 @@ module.exports = function (RED) {
 
     const detachStatus = attachStatus(node, this.serverConfig, {
       connected: () => {
-        node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
+        node.status({ fill: 'green', shape: 'dot', text: 'connected' });
       },
     });
 

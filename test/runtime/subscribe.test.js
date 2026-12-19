@@ -477,7 +477,7 @@ describe('nats-suite-subscribe', () => {
           ['hole', `nats://127.0.0.1:${hole.address().port}`],
         ]) {
           flow.push(
-            { ...serverCfg(`srv-${k}`, url), timeout: 2000 },
+            { ...serverCfg(`srv-${k}`, url), timeout: 2000, debug: true },
             {
               ...sub(`${k}-static`, { datapointid: S(k) }),
               server: `srv-${k}`,
@@ -486,7 +486,6 @@ describe('nats-suite-subscribe', () => {
               ...sub(`${k}-dyn`, {
                 datapointid: S(k),
                 subscriptionMode: 'dynamic',
-                debug: true,
               }),
               server: `srv-${k}`,
             },

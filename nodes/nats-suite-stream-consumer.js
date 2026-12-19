@@ -24,13 +24,13 @@ module.exports = function (RED) {
     // Validate stream/consumer configuration
     if (!config.streamName) {
       node.error('Stream name is required');
-      node.status({ fill: 'red', shape: 'ring', text: 'no stream' });
+      node.status({ fill: 'red', shape: 'ring', text: 'error: no stream' });
       return;
     }
 
     if (!config.consumerName) {
       node.error('Consumer name is required');
-      node.status({ fill: 'red', shape: 'ring', text: 'no consumer' });
+      node.status({ fill: 'red', shape: 'ring', text: 'error: no consumer' });
       return;
     }
 
@@ -58,7 +58,7 @@ module.exports = function (RED) {
     };
 
     // Output configuration
-    const isDebug = !!config.debug;
+    const isDebug = !!node.serverConfig.debug;
     const parseMode = config.dataformat || 'auto';
     const ackPolicy = config.ackPolicy || 'explicit';
 
@@ -118,7 +118,7 @@ module.exports = function (RED) {
             node.status({
               fill: 'red',
               shape: 'ring',
-              text: 'stream not found',
+              text: 'error: no stream',
             });
             throw new Error(`Stream not found: ${config.streamName}`, {
               cause: err,
@@ -205,7 +205,7 @@ module.exports = function (RED) {
               node.status({
                 fill: 'red',
                 shape: 'ring',
-                text: 'consumer not found',
+                text: 'error: no consumer',
               });
               throw new Error(
                 `Consumer not found: ${config.consumerName}. Enable "Create Consumer on initialization" or create the consumer manually.`,
@@ -231,7 +231,7 @@ module.exports = function (RED) {
           throw err;
         }
 
-        setGreenStatus(`${config.consumerName} (ready)`);
+        setGreenStatus('connected');
         return true;
       } catch (err) {
         node.status({
@@ -239,8 +239,8 @@ module.exports = function (RED) {
           shape: 'ring',
           text:
             err.code === 'ACK_POLICY_MISMATCH'
-              ? 'ack policy mismatch'
-              : 'consumer error',
+              ? 'error: ack mismatch'
+              : 'error: consumer',
         });
         throw err;
       }
@@ -342,7 +342,7 @@ module.exports = function (RED) {
 
         // Update status only when pending count text changes
         const pending = toNumber(jetMsg.info.pending) || 0;
-        const statusText = `${config.consumerName} (${pending} pending)`;
+        const statusText = `${pending} pending`;
         if (statusText !== lastStatusText) {
           lastStatusText = statusText;
           node.status({
@@ -361,13 +361,13 @@ module.exports = function (RED) {
         // Set timeout to change to idle status after 2 seconds
         idleTimeout = setTimeout(() => {
           if (!closing && !isConsuming && !isPaused) {
-            setGreenStatus(`${config.consumerName} (idle)`, 'ring');
+            setGreenStatus('running');
             lastStatusText = '';
           }
           idleTimeout = null;
         }, 2000);
       } catch (err) {
-        node.status({ fill: 'red', shape: 'ring', text: 'message error' });
+        node.status({ fill: 'red', shape: 'ring', text: 'error: message' });
         throw err;
       }
     };
@@ -394,7 +394,7 @@ module.exports = function (RED) {
         node.status({
           fill: 'blue',
           shape: 'ring',
-          text: `${config.consumerName} (waiting)`,
+          text: 'waiting',
         });
 
         if (isDebug) {
@@ -464,11 +464,11 @@ module.exports = function (RED) {
           }
         } else if (!isPaused) {
           // No messages found after timeout, change to idle status (green)
-          setGreenStatus(`${config.consumerName} (idle)`, 'ring');
+          setGreenStatus('running');
         }
       } catch (err) {
         if (!closing && (!err.message || !err.message.includes('timeout'))) {
-          node.status({ fill: 'red', shape: 'ring', text: 'consume error' });
+          node.status({ fill: 'red', shape: 'ring', text: 'error: consume' });
           throw err;
         }
       } finally {
@@ -503,11 +503,11 @@ module.exports = function (RED) {
         ? node.status({
             fill: 'red',
             shape: 'ring',
-            text: 'ack policy mismatch',
+            text: 'error: ack mismatch',
           })
         : fallback();
     const detachStatus = attachStatus(node, this.serverConfig, {
-      connected: paint(() => setGreenStatus(`${config.consumerName} (ready)`)),
+      connected: paint(() => setGreenStatus('connected')),
       disconnected: paint(() =>
         node.status({ fill: 'red', shape: 'ring', text: 'disconnected' })
       ),
@@ -637,7 +637,7 @@ module.exports = function (RED) {
       } catch (err) {
         msg.error = err.message;
         send(msg);
-        node.status({ fill: 'red', shape: 'ring', text: 'error' });
+        node.status({ fill: 'red', shape: 'ring', text: 'error: operation' });
         return err;
       }
     };
@@ -665,7 +665,6 @@ module.exports = function (RED) {
           case 'add': {
             const consumerConfig = msg.config || {
               durable_name: consumerName || config.consumerName,
-              deliver_subject: msg.deliverSubject,
               deliver_policy:
                 msg.deliverPolicy || config.deliverPolicy || 'all',
               ack_policy: msg.ackPolicy || config.ackPolicy || 'explicit',
@@ -781,7 +780,7 @@ module.exports = function (RED) {
             node.status({
               fill: 'yellow',
               shape: 'ring',
-              text: `${consumerName} (paused)`,
+              text: 'paused',
             });
             if (isDebug) {
               node.log(`[STREAM CONSUMER] Consumer paused: ${consumerName}`);
@@ -838,7 +837,7 @@ module.exports = function (RED) {
             node.status({
               fill: 'blue',
               shape: 'dot',
-              text: `${consumerName} (${pending}p/${ackPending}ap)`,
+              text: `${pending}p/${ackPending}ap`,
             });
 
             if (isDebug) {
@@ -858,7 +857,7 @@ module.exports = function (RED) {
       } catch (err) {
         msg.error = err.message;
         send(msg);
-        node.status({ fill: 'red', shape: 'ring', text: 'error' });
+        node.status({ fill: 'red', shape: 'ring', text: 'error: operation' });
         return err;
       }
     };
@@ -907,7 +906,7 @@ module.exports = function (RED) {
         done();
       } catch (err) {
         if (!rejected)
-          node.status({ fill: 'red', shape: 'ring', text: 'error' });
+          node.status({ fill: 'red', shape: 'ring', text: 'error: operation' });
         done(err);
       }
     });

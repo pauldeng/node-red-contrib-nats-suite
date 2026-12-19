@@ -11,6 +11,10 @@ The package no longer starts a NATS server inside Node-RED. Run `nats-server` yo
 
 After the upgrade, a flow that contains the node shows it as an unknown type. Delete the node. Point the `nats-suite-server` config node at your own server.
 
+#### Removed: push consumer creation
+
+`stream-consumer` `create` no longer reads `msg.deliverSubject`. That made a push consumer, which NATS calls legacy and which this node cannot read (it pulls). Create pull consumers. A full consumer config in `msg.config` is still sent as is.
+
 #### Security: credentials, headers, limits
 
 - **A server URL with user info is rejected.** A NATS server URL never needs an `@`, so any `@` counts. `nats://user:pass@host` and `nats://token@host` (in any entry of a comma-separated list) now turn the `nats-suite-server` node red with `URL has credentials` and it does not connect. The editor marks the field invalid. The URL is part of the exported flow and of the node label, so a credential there leaks. Move it to the Authentication fields (they are stored as Node-RED credentials). **Rotate any credential that was in a URL you exported or shared.**

@@ -1115,7 +1115,7 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
       inject('go-rcbad', 'rcbad', [['payload', 'go-rcbad', 'str']]),
       inject('go-rcok', 'rcok', [['payload', 'go-rcok', 'str']]),
     ];
-    const mismatch = s => s.fill === 'red' && s.text === 'ack policy mismatch';
+    const mismatch = s => s.fill === 'red' && s.text === 'error: ack mismatch';
     await Promise.all([
       red.waitForStatus('n-rcbad', mismatch),
       green('rcok'),

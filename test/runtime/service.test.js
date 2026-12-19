@@ -197,8 +197,7 @@ describe('service', () => {
   const caughtBy = (id, message) => m =>
     m.error?.source?.id === `n-${id}` &&
     m.error.message === `Error: ${message}`;
-  const running = (id, name) =>
-    red.waitForStatus(`n-${id}`, s => s.text === `${name} (running)`);
+  const running = id => red.waitForStatus(`n-${id}`, s => s.text === 'running');
   // Retry `fn` until it stops throwing, bounded by a deadline.
   const until = async (fn, ms = 10_000) => {
     const end = Date.now() + ms;

@@ -28,7 +28,7 @@ module.exports = function (RED) {
 
     let kvStore = null;
     let statusTimer = null;
-    const isDebug = config.debug || this.serverConfig.debug || false;
+    const isDebug = this.serverConfig.debug || false;
 
     // Helper: Get or create KV bucket. Kvm#create() is create-or-open (a
     // no-op if the bucket already exists), so it replaces the old
@@ -211,7 +211,7 @@ module.exports = function (RED) {
 
     const detachStatus = attachStatus(node, this.serverConfig, {
       connected: () => {
-        node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
+        node.status({ fill: 'green', shape: 'dot', text: 'connected' });
       },
     });
 
@@ -471,7 +471,7 @@ module.exports = function (RED) {
         if (statusTimer) clearTimeout(statusTimer);
         statusTimer = setTimeout(() => {
           statusTimer = null;
-          node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
+          node.status({ fill: 'green', shape: 'dot', text: 'connected' });
         }, 1000);
         done();
       } catch (err) {

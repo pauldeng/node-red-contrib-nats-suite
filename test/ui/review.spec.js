@@ -166,13 +166,37 @@ const fakeFill = page =>
           ? 'nats://fake-user:fake-pass@localhost:4222'
           : 'fake-secret-value';
   }, MASK);
+const TABS = '.red-ui-tray-content form .red-ui-tabs li:visible > a';
+
+// Click the tab that holds el (RED.tabs switches on mouseup, so use a real click).
+async function showTabOf(page, el) {
+  const id = await el.evaluate(e => {
+    const tabs = document.querySelectorAll(
+      '.red-ui-tray-content form .red-ui-tabs li > a'
+    );
+    return [...tabs]
+      .find(t => document.querySelector(t.getAttribute('href'))?.contains(e))
+      ?.getAttribute('href');
+  });
+  if (id) await page.locator(`${TABS}[href="${id}"]`).click();
+}
+
+// First tab at every size, each other visible tab at the reference size.
 async function sizes(page, node, mode, theme) {
+  const tabs = page.locator(TABS);
+  if (await tabs.count()) await tabs.first().click();
   for (const size of E.SIZES) {
     await page.setViewportSize(size);
     await E.settled(page);
     await shot(page, node, `${mode}-${theme}-${size.name}`);
   }
   await page.setViewportSize(REF);
+  for (let i = 1; i < (await tabs.count()); i++) {
+    const label = (await tabs.nth(i).innerText()).trim().toLowerCase();
+    await tabs.nth(i).click();
+    await E.settled(page);
+    await shot(page, node, `${mode}-${label}-${theme}-${REF.name}`);
+  }
 }
 
 for (const theme of THEMES) {
@@ -215,9 +239,11 @@ for (const theme of THEMES) {
       for (const value of values) {
         if (config) await E.openConfig(page, 'nats-suite-server', 'srv1');
         else await E.openNode(page, node);
-        await page
-          .locator(`#node-${config ? 'config-' : ''}input-${select}`)
-          .selectOption(value);
+        const sel = page.locator(
+          `#node-${config ? 'config-' : ''}input-${select}`
+        );
+        await showTabOf(page, sel);
+        await sel.selectOption(value);
         await E.settled(page);
         if (config) await fakeFill(page);
         await sizes(page, node, value, theme);

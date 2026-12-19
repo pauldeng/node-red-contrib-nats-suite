@@ -43,7 +43,7 @@ describe('1.0.1 example flows 02 and 05 (D4)', () => {
       '02-jetstream.json': {
         // C11: green alone comes before the stream exists; wait for its creation.
         green: ['stream-publisher'],
-        ready: { 'stream-publisher': /stream EVENTS created/ },
+        ready: { 'stream-publisher': /stream created/ },
         steps: [
           // Known 1.0.1 failure, fixed in the example by T7: error 10058.
           [

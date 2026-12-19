@@ -64,7 +64,7 @@ test('every editor default and credential has a matching control', () => {
     }
     for (const control of controls) {
       assert.ok(
-        properties.has(control) || control.endsWith('-nkey'),
+        properties.has(control),
         `${editorPath}: ${control} is not persisted`
       );
     }
@@ -105,5 +105,13 @@ for (const file of HTML_FILES) {
     const helpTag = html.match(/<script\s+type="([^"]+)"\s+data-help-name=/);
     assert.ok(helpTag, 'no data-help-name script found');
     assert.equal(helpTag[1], 'text/markdown');
+    // Indented markdown renders as raw text (Prettier indents it unless told not to).
+    const help = html.slice(html.indexOf('data-help-name='));
+    assert.doesNotMatch(help, /^[ \t]+(: |### )/m);
+    assert.doesNotMatch(
+      help,
+      /^: [^:\n]+ : [^\n]*:/m,
+      'extra : in a help list line'
+    );
   });
 }

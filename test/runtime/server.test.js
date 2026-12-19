@@ -749,13 +749,7 @@ describe('nats-suite-server', () => {
           [...all, 'c'].map(id => [id, watch(id)])
         );
         await Promise.all([
-          ...all.map(id =>
-            red.waitForStatus(id, s =>
-              ['og', 'op'].includes(id)
-                ? s.text === 'ready'
-                : s.fill === 'green'
-            )
-          ),
+          ...all.map(id => red.waitForStatus(id, s => s.fill === 'green')),
           red.deploy(flow(all)),
         ]);
         const [first] = await until(async () => {

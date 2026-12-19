@@ -2,14 +2,13 @@
 
 Automated section 18 checks: label for each control (item 11), `.input-error` on open (item 6), horizontal scroll over 20px (tray padding) at 800x600, 1440x900, 1920x1080, 2560x1440 (item 8), Tab reaches each control (item 11). Input for T7; the specs do not fail on these (R64). Light theme only: the dark theme is left to T7. Dialogs start from the registered defaults of a new node. Per tab. Regenerate with `npx playwright test rubric`.
 
-## nats-suite-publish (1)
+## nats-suite-publish (0)
 
-- [dialog] no label for: node-input-name, node-input-server, node-input-mode, node-input-datapointid, node-input-dataformat
+- none
 
-## nats-suite-subscribe (2)
+## nats-suite-subscribe (0)
 
-- [dialog] no label for: node-input-name, node-input-server, node-input-subscriptionMode, node-input-datapointid, node-input-queueGroup, node-input-dataformat
-- [dialog] horizontal scroll 49px at 800x600
+- none
 
 ## nats-suite-kv-get (0)
 
@@ -31,21 +30,18 @@ Automated section 18 checks: label for each control (item 11), `.input-error` on
 
 - none
 
-## nats-suite-stream-publisher (1)
+## nats-suite-stream-publisher (0)
 
-- [dialog] no label for: node-input-name, node-input-server, node-input-operation, node-input-streamName, node-input-defaultSubject, node-input-subjectPattern, node-input-scheduleType, node-input-expectLastMsgID, node-input-expectLastSequence, node-input-retention, node-input-storage, node-input-discard, node-input-compression, node-input-maxMessages, node-input-maxBytes, node-input-maxAge, node-input-duplicateWindow, node-input-maxConsumers, node-input-maxMsgsPerSubject, node-input-maxMsgSize, node-input-replicas
+- none
 
-## nats-suite-stream-consumer (3)
+## nats-suite-stream-consumer (0)
 
-- [dialog] no label for: node-input-name, node-input-server, node-input-operation, node-input-streamName, node-input-consumerName, node-input-filterSubject, node-input-deliverPolicy, node-input-priorityPolicy, node-input-pullGroup, node-input-pullPriority, node-input-pullMinPending, node-input-pullMinAckPending, node-input-ackPolicy, node-input-ackWait, node-input-maxDeliver, node-input-maxAckPending, node-input-batchSize, node-input-maxWait, node-input-dataformat
-- [dialog] horizontal scroll 49px at 800x600
-- [dialog] horizontal scroll 49px at 1440x900
+- none
 
 ## nats-suite-server-pool (0)
 
 - none
 
-## nats-suite-server (2)
+## nats-suite-server (0)
 
-- [dialog] no label for: node-config-input-server, node-config-input-authMethod, node-config-input-reconnectTimeWait, node-config-input-timeout, node-config-input-pingInterval, node-config-input-maxPingOut
-- [dialog] horizontal scroll 49px at 800x600
+- none

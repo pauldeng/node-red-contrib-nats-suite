@@ -22,7 +22,7 @@ module.exports = function (RED) {
     this.serverConfig = resolveServer(RED, node, config);
     if (!this.serverConfig) return;
 
-    const isDebug = !!(config.debug || this.serverConfig.debug);
+    const isDebug = !!this.serverConfig.debug;
 
     // Validate stream configuration
     if (!config.streamName) {
@@ -258,7 +258,7 @@ module.exports = function (RED) {
             setStatus({
               fill: 'green',
               shape: 'dot',
-              text: `stream ${config.streamName} created`,
+              text: 'stream created',
             });
 
             // Revert to connection status after 2 seconds
@@ -273,7 +273,7 @@ module.exports = function (RED) {
         streamReady = false;
 
         // Show error status for 2 seconds
-        setStatus({ fill: 'red', shape: 'ring', text: 'error' });
+        setStatus({ fill: 'red', shape: 'ring', text: 'error: stream' });
 
         // Revert to connection status after 2 seconds
         scheduleStatusRevert();
@@ -463,7 +463,7 @@ module.exports = function (RED) {
             setStatus({
               fill: 'green',
               shape: 'dot',
-              text: `stream ${createdStream.config.name} created`,
+              text: 'stream created',
             });
 
             // Revert to connection status after 2 seconds
@@ -672,7 +672,7 @@ module.exports = function (RED) {
             setStatus({
               fill: 'green',
               shape: 'dot',
-              text: `stream ${updatedStream.config.name} updated`,
+              text: 'stream updated',
             });
 
             // Revert to connection status after 2 seconds
@@ -736,7 +736,7 @@ module.exports = function (RED) {
             setStatus({
               fill: 'green',
               shape: 'dot',
-              text: `stream ${streamName} deleted`,
+              text: 'stream deleted',
             });
 
             // Revert to connection status after 2 seconds
@@ -910,7 +910,7 @@ module.exports = function (RED) {
         msg.error = err.message;
 
         // Show error status for 2 seconds
-        setStatus({ fill: 'red', shape: 'ring', text: 'error' });
+        setStatus({ fill: 'red', shape: 'ring', text: 'error: operation' });
 
         // Revert to connection status after 2 seconds
         scheduleStatusRevert();

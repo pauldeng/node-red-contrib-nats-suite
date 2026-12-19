@@ -30,14 +30,14 @@ module.exports = function (RED) {
     let isWatching = false;
     let statusTimer = null;
     let closing = false;
-    const isDebug = config.debug || this.serverConfig.debug || false;
+    const isDebug = this.serverConfig.debug || false;
 
     const detachStatus = attachStatus(node, this.serverConfig, {
       connected: () => {
         if (isWatching) {
           node.status({ fill: 'green', shape: 'dot', text: 'watching' });
         } else if (config.mode !== 'watch') {
-          node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
+          node.status({ fill: 'green', shape: 'dot', text: 'connected' });
         }
       },
     });
@@ -335,8 +335,6 @@ module.exports = function (RED) {
         }
       };
       watchSetupTask = initializeWatch();
-    } else {
-      node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
     }
 
     // Input handler
@@ -398,7 +396,7 @@ module.exports = function (RED) {
           if (statusTimer) clearTimeout(statusTimer);
           statusTimer = setTimeout(() => {
             statusTimer = null;
-            node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
+            node.status({ fill: 'green', shape: 'dot', text: 'connected' });
           }, 1000);
           done();
         } else if (mode === 'keys' || mode === 'list') {
@@ -423,7 +421,7 @@ module.exports = function (RED) {
           if (statusTimer) clearTimeout(statusTimer);
           statusTimer = setTimeout(() => {
             statusTimer = null;
-            node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
+            node.status({ fill: 'green', shape: 'dot', text: 'connected' });
           }, 1000);
           done();
         } else if (mode === 'watch') {

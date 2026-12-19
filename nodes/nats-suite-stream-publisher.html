@@ -6,7 +6,17 @@
       name: { value: '' },
       server: { value: '', type: 'nats-suite-server' },
       streamName: { value: 'default-stream', required: true },
-      subjectPattern: { value: '*', required: true },
+      subjectPattern: {
+        value: '*',
+        validate: function (v) {
+          const op = this.operation || 'publish';
+          const needs =
+            op === 'publish'
+              ? this.createOnInit
+              : ['create', 'update', 'update-subjects'].includes(op);
+          return !needs || String(v).trim().length > 0;
+        },
+      },
       defaultSubject: { value: '' },
       retention: { value: 'limits' },
       maxMessages: { value: -1 },
@@ -43,15 +53,15 @@
         value: '',
         validate: function (v) {
           if (this.scheduleType !== 'cron') return true;
-          return v.trim().split(/\s+/).filter(Boolean).length === 6;
+          return (v || '').trim().split(/\s+/).filter(Boolean).length === 6;
         },
       },
       scheduleTimezone: { value: '' },
       scheduleTarget: {
         value: '',
         validate: function (v) {
-          if (this.scheduleType === 'none') return true;
-          return v.trim().length > 0;
+          if (!this.scheduleType || this.scheduleType === 'none') return true;
+          return (v || '').trim().length > 0;
         },
       },
       expectLastMsgID: { value: '' },
@@ -60,738 +70,575 @@
     },
     inputs: 1,
     outputs: 1,
-    icon: 'nats-icon-white.png',
-    align: 'right',
+    icon: 'font-awesome/fa-upload',
+    inputLabels: 'message',
+    outputLabels: 'result',
     label: function () {
       const op = this.operation || 'publish';
-      if (op === 'publish') {
-        return this.name || `stream pub (${this.streamName || 'stream'})`;
-      }
-      return this.name || `stream ${op}`;
+      const target = op === 'list' ? '' : ` ${this.streamName || ''}`;
+      return this.name || `stream ${op}${target}`.trim();
     },
-    paletteLabel: 'nats stream publisher',
+    paletteLabel: 'stream publish',
     oneditprepare: function () {
-      // Collapsible sections
-      $('.nats-section-header').on('click', function () {
-        const $header = $(this);
-        const $content = $header.next('.nats-section-content');
-        const $icon = $header.find('.nats-section-toggle');
-        $content.slideToggle(200);
-        $icon.toggleClass('fa-chevron-down fa-chevron-right');
-        $header.toggleClass('collapsed');
+      // A 1.0.1 node may lack newer properties: show the default, not an empty select.
+      $.each(this._def.defaults, (k, d) => {
+        const $s = $('#node-input-' + k);
+        if ($s.is('select') && $s.val() === null) $s.val(d.value);
       });
+      const tabs = RED.tabs.create({
+        id: 'nats-suite-stream-publisher-tabs',
+        onchange: function (tab) {
+          $('#nats-suite-stream-publisher-tabs-content').children().hide();
+          $('#' + tab.id).show();
+        },
+      });
+      tabs.addTab({ id: 'stream-pub-tab-props', label: 'Properties' });
+      tabs.addTab({ id: 'stream-pub-tab-adv', label: 'Advanced' });
+      setTimeout(function () {
+        tabs.resize();
+      }, 0);
 
-      // Helper function to update visibility based on createOnInit checkbox
-      const updateCreateOnInitVisibility = function () {
+      // data-ops: the operations that show the row. data-create: only while
+      // the node creates or changes the stream. data-fixed: not for "update"
+      // (the server cannot change the setting after creation).
+      const refresh = function () {
         const op = $('#node-input-operation').val();
-        if (op === 'publish') {
-          if ($('#node-input-createOnInit').is(':checked')) {
-            $('#subject-pattern-config').slideDown(200);
-            $('#stream-settings-section').slideDown(200);
-            $('#stream-limits-section').slideDown(200);
-            $('#stream-advanced-section').slideDown(200);
-          } else {
-            $('#subject-pattern-config').slideUp(200);
-            $('#stream-settings-section').slideUp(200);
-            $('#stream-limits-section').slideUp(200);
-            $('#stream-advanced-section').slideUp(200);
-          }
-        }
-      };
-
-      // CreateOnInit checkbox handler
-      $('#node-input-createOnInit').on('change', function () {
-        updateCreateOnInitVisibility();
-      });
-
-      // Schedule type handler - only relevant while publishing
-      const updateScheduleVisibility = function () {
+        const creating =
+          op === 'publish'
+            ? $('#node-input-createOnInit').is(':checked')
+            : ['create', 'update', 'update-subjects'].includes(op);
+        $('.stream-pub-row').each(function () {
+          const $row = $(this);
+          let show = String($row.data('ops')).split(' ').includes(op);
+          if (show && $row.data('create')) show = creating;
+          if (show && $row.data('fixed')) show = op !== 'update';
+          $row.toggle(show);
+        });
         const type = $('#node-input-scheduleType').val();
-        $('#schedule-at-row').toggle(type === 'at');
-        $('#schedule-cron-row, #schedule-timezone-row').toggle(type === 'cron');
-        $('#schedule-target-row').toggle(type !== 'none');
+        $('#schedule-at-row').toggle(op === 'publish' && type === 'at');
+        $('#schedule-cron-row, #schedule-timezone-row').toggle(
+          op === 'publish' && type === 'cron'
+        );
+        $('#schedule-target-row').toggle(op === 'publish' && type !== 'none');
+        $('.stream-pub-none').toggle(
+          !$('#stream-pub-tab-adv .form-row:not(.stream-pub-none)').filter(
+            (i, e) => e.style.display !== 'none'
+          ).length
+        );
       };
-      $('#node-input-scheduleType').on('change', updateScheduleVisibility);
-      updateScheduleVisibility();
-
-      // Operation handler
-      $('#node-input-operation').on('change', function () {
-        const op = $(this).val();
-        if (op === 'publish') {
-          $('#publish-config').slideDown(200);
-          $('#stream-name-config').slideDown(200);
-          $('#create-on-init-row').slideDown(200);
-          $('#schedule-section').slideDown(200);
-          $('#expect-section').slideDown(200);
-          // Show all fields for publish
-          $('.create-only').show();
-          // Let createOnInit checkbox control these sections
-          updateCreateOnInitVisibility();
-        } else if (op === 'create') {
-          $('#publish-config').slideUp(200);
-          $('#subject-pattern-config').slideDown(200);
-          $('#stream-name-config').slideDown(200);
-          $('#create-on-init-row').slideUp(200);
-          $('#schedule-section').slideUp(200);
-          $('#expect-section').slideUp(200);
-          $('#stream-settings-section').slideDown(200);
-          $('#stream-limits-section').slideDown(200);
-          $('#stream-advanced-section').slideDown(200);
-          // Show all fields for create
-          $('.create-only').show();
-        } else if (op === 'update') {
-          $('#publish-config').slideUp(200);
-          $('#subject-pattern-config').slideDown(200);
-          $('#stream-name-config').slideDown(200);
-          $('#create-on-init-row').slideUp(200);
-          $('#schedule-section').slideUp(200);
-          $('#expect-section').slideUp(200);
-          $('#stream-settings-section').slideDown(200);
-          $('#stream-limits-section').slideDown(200);
-          $('#stream-advanced-section').slideDown(200);
-          // Hide non-editable fields for update
-          $('.create-only').hide();
-        } else if (op === 'list') {
-          $('#stream-configuration-section').slideUp(200);
-          $('#create-on-init-row').slideUp(200);
-          $('#schedule-section').slideUp(200);
-          $('#expect-section').slideUp(200);
-          $('#stream-settings-section').slideUp(200);
-          $('#stream-limits-section').slideUp(200);
-          $('#stream-advanced-section').slideUp(200);
-        } else if (
-          op === 'info' ||
-          op === 'delete' ||
-          op === 'purge' ||
-          op === 'batch-publish'
-        ) {
-          $('#stream-configuration-section').slideDown(200);
-          $('#publish-config').slideUp(200);
-          $('#subject-pattern-config').slideUp(200);
-          $('#stream-name-config').slideDown(200);
-          $('#create-on-init-row').slideUp(200);
-          $('#schedule-section').slideUp(200);
-          $('#expect-section').slideUp(200);
-          $('#stream-settings-section').slideUp(200);
-          $('#stream-limits-section').slideUp(200);
-          $('#stream-advanced-section').slideUp(200);
-        } else {
-          $('#stream-configuration-section').slideDown(200);
-          $('#publish-config').slideUp(200);
-          $('#subject-pattern-config').slideDown(200);
-          $('#stream-name-config').slideDown(200);
-          $('#create-on-init-row').slideUp(200);
-          $('#schedule-section').slideUp(200);
-          $('#expect-section').slideUp(200);
-          $('#stream-settings-section').slideUp(200);
-          $('#stream-limits-section').slideUp(200);
-          $('#stream-advanced-section').slideUp(200);
-        }
-      });
-      $('#node-input-operation').trigger('change');
-      $('#node-input-createOnInit').trigger('change');
+      $(
+        '#node-input-operation, #node-input-createOnInit, #node-input-scheduleType'
+      ).on('change', refresh);
+      refresh();
     },
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-stream-publisher">
-  <style>
-    .nats-stream-config {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-    .nats-section {
-      background: var(--red-ui-form-background);
-      border: 1px solid var(--red-ui-form-input-border-color);
-      border-radius: 8px;
-      margin-bottom: 12px;
-      overflow: hidden;
-    }
-    .nats-section-header {
-      background: var(--red-ui-secondary-background);
-      padding: 10px 14px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--red-ui-form-input-border-color);
-      user-select: none;
-    }
-    .nats-section-header.collapsed { border-bottom: none; }
-    .nats-section-title {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 600;
-      font-size: 13px;
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-section-title i {
-      width: 18px;
-      text-align: center;
-      font-size: 14px;
-    }
-    .nats-section-toggle {
-      color: var(--red-ui-secondary-text-color);
-      font-size: 11px;
-    }
-    .nats-section-content { padding: 14px; }
-    .nats-form-row { margin-bottom: 12px; }
-    .nats-form-row:last-child { margin-bottom: 0; }
-    .nats-form-row label {
-      display: block;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--red-ui-form-text-color);
-      margin-bottom: 5px;
-    }
-    .nats-form-row label i {
-      margin-right: 6px;
-      width: 14px;
-      text-align: center;
-    }
-    .nats-form-row input[type="text"],
-    .nats-form-row input[type="number"],
-    .nats-form-row select {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid var(--red-ui-form-input-border-color);
-      border-radius: 6px;
-      font-size: 13px;
-      background: var(--red-ui-form-input-background);
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-form-row input:focus,
-    .nats-form-row select:focus {
-      border-color: var(--red-ui-form-input-focus-color);
-      outline: none;
-    }
-    .nats-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-    .nats-badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      border: 1px solid var(--red-ui-border-color-success);
-      color: var(--red-ui-form-text-color);
-    }
-  </style>
-
-  <div class="nats-stream-config">
-
-    <!-- Basic Configuration -->
-    <div class="nats-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-cog"></i>
-          <span>Basic Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+<script type="text/html" data-template-name="nats-suite-stream-publisher">
+  <div class="form-row">
+    <ul id="nats-suite-stream-publisher-tabs"></ul>
+  </div>
+  <div id="nats-suite-stream-publisher-tabs-content">
+    <div id="stream-pub-tab-props" style="display:none">
+      <div
+        class="form-row stream-pub-row"
+        data-ops="publish create update update-subjects info delete purge list batch-publish"
+      >
+        <label for="node-input-server"
+          ><i class="fa fa-server"></i> Server</label
+        >
+        <input type="text" id="node-input-server" />
       </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-tag"></i>Name</label>
-          <input type="text" id="node-input-name" placeholder="Optional display name">
-        </div>
-        <div class="nats-form-row">
-          <label><i class="fa fa-server"></i>NATS Server</label>
-          <input type="text" id="node-input-server">
-        </div>
-        <div class="nats-form-row">
-          <label><i class="fa fa-cogs"></i>Operation</label>
-          <select id="node-input-operation">
-            <option value="publish">Publish Messages</option>
-            <option value="create">Create Stream</option>
-            <option value="update">Update Stream</option>
-            <option value="update-subjects">Update Subjects Only</option>
-            <option value="info">Stream Info</option>
-            <option value="delete">Delete Stream</option>
-            <option value="purge">Purge Stream</option>
-            <option value="list">List Streams</option>
-            <option value="batch-publish">Batch Publish (atomic)</option>
-          </select>
-        </div>
+      <div
+        class="form-row stream-pub-row"
+        data-ops="publish create update update-subjects info delete purge list batch-publish"
+      >
+        <label for="node-input-operation"
+          ><i class="fa fa-cogs"></i> Operation</label
+        >
+        <select id="node-input-operation">
+          <option value="publish">Publish</option>
+          <option value="create">Create stream</option>
+          <option value="update">Update stream</option>
+          <option value="update-subjects">Update subjects</option>
+          <option value="info">Stream info</option>
+          <option value="delete">Delete stream</option>
+          <option value="purge">Purge stream</option>
+          <option value="list">List streams</option>
+          <option value="batch-publish">Batch publish</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-ops="publish create update update-subjects info delete purge batch-publish"
+      >
+        <label for="node-input-streamName"
+          ><i class="fa fa-database"></i> Stream</label
+        >
+        <input
+          type="text"
+          id="node-input-streamName"
+          placeholder="sensor-data"
+        />
+      </div>
+      <div class="form-row stream-pub-row" data-ops="publish">
+        <label for="node-input-defaultSubject"
+          ><i class="fa fa-paper-plane"></i> Subject</label
+        >
+        <input
+          type="text"
+          id="node-input-defaultSubject"
+          placeholder="sensor.temperature"
+        />
+      </div>
+      <div class="form-row stream-pub-row" data-ops="publish">
+        <input
+          type="checkbox"
+          id="node-input-createOnInit"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-createOnInit" style="width: auto"
+          >Create stream if missing</label
+        >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update update-subjects"
+      >
+        <label for="node-input-subjectPattern"
+          ><i class="fa fa-filter"></i> Subjects</label
+        >
+        <input
+          type="text"
+          id="node-input-subjectPattern"
+          placeholder="sensor.*, data.>"
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-ops="publish create update update-subjects info delete purge list batch-publish"
+      >
+        <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name" />
       </div>
     </div>
-
-    <!-- Stream Configuration -->
-    <div class="nats-section" id="stream-configuration-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-database"></i>
-          <span>Stream Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+    <div id="stream-pub-tab-adv" style="display:none">
+      <div class="form-row stream-pub-none">
+        No advanced options for this operation.
       </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row" id="stream-name-config">
-          <label><i class="fa fa-database"></i>Stream Name</label>
-          <input type="text" id="node-input-streamName" placeholder="sensor-data">
-          <div class="form-tips">Cannot be changed after creation</div>
-        </div>
-        <div class="nats-form-row" id="publish-config">
-          <label><i class="fa fa-paper-plane"></i>Default Subject <span class="nats-badge">msg.subject</span></label>
-          <input type="text" id="node-input-defaultSubject" placeholder="sensor.temperature">
-          <div class="form-tips">Used when msg.subject is not provided</div>
-        </div>
-        <div class="nats-form-row" id="create-on-init-row">
-          <label>
-            <input type="checkbox" id="node-input-createOnInit" style="width: auto; margin-right: 8px;">
-            <i class="fa fa-plus-circle"></i>Create Stream on initialization
-          </label>
-          <div class="form-tips">Automatically create stream when node initializes</div>
-        </div>
-        <div class="nats-form-row" id="subject-pattern-config">
-          <label><i class="fa fa-filter"></i>Subject Pattern</label>
-          <input type="text" id="node-input-subjectPattern" placeholder="sensor.*, data.>, orders.*">
-          <div class="form-tips">Pattern for subjects captured by this stream. Use comma to separate multiple subjects</div>
-        </div>
+      <div class="form-row stream-pub-row" data-ops="publish">
+        <label for="node-input-scheduleType">Schedule</label>
+        <select id="node-input-scheduleType">
+          <option value="none">None</option>
+          <option value="at">One time</option>
+          <option value="cron">Recurring</option>
+        </select>
+      </div>
+      <div class="form-row" id="schedule-at-row">
+        <label for="node-input-scheduleAt">Fire at</label>
+        <input
+          type="text"
+          id="node-input-scheduleAt"
+          placeholder="2026-01-01T00:00:00Z"
+        />
+      </div>
+      <div class="form-row" id="schedule-cron-row">
+        <label for="node-input-scheduleCron">Cron</label>
+        <input
+          type="text"
+          id="node-input-scheduleCron"
+          placeholder="0 0 5 * * *"
+        />
+      </div>
+      <div class="form-row" id="schedule-timezone-row">
+        <label for="node-input-scheduleTimezone">Timezone</label>
+        <input
+          type="text"
+          id="node-input-scheduleTimezone"
+          placeholder="America/Denver"
+        />
+      </div>
+      <div class="form-row" id="schedule-target-row">
+        <label for="node-input-scheduleTarget">Target</label>
+        <input
+          type="text"
+          id="node-input-scheduleTarget"
+          placeholder="orders.processed"
+        />
+      </div>
+      <div class="form-row stream-pub-row" data-ops="publish">
+        <label for="node-input-expectLastMsgID">Expect msg ID</label>
+        <input type="text" id="node-input-expectLastMsgID" />
+      </div>
+      <div class="form-row stream-pub-row" data-ops="publish">
+        <label for="node-input-expectLastSequence">Expect seq</label>
+        <input
+          type="number"
+          id="node-input-expectLastSequence"
+          style="width: 110px"
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-retention">Retention</label>
+        <select id="node-input-retention">
+          <option value="limits">Limits</option>
+          <option value="interest">Interest</option>
+          <option value="workqueue">Work queue</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-storage">Storage</label>
+        <select id="node-input-storage">
+          <option value="file">File</option>
+          <option value="memory">Memory</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-discard">Discard</label>
+        <select id="node-input-discard">
+          <option value="old">Old</option>
+          <option value="new">New</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-compression">Compression</label>
+        <select id="node-input-compression">
+          <option value="none">None</option>
+          <option value="s2">S2</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-maxMessages">Max messages</label>
+        <input
+          type="number"
+          id="node-input-maxMessages"
+          style="width: 110px"
+          placeholder="-1"
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-maxBytes">Max bytes</label>
+        <input
+          type="number"
+          id="node-input-maxBytes"
+          style="width: 110px"
+          placeholder="-1"
+        />
+        bytes
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-maxAge">Max age</label>
+        <input type="text" id="node-input-maxAge" placeholder="24h" />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-duplicateWindow">Dedup window</label>
+        <input type="text" id="node-input-duplicateWindow" placeholder="2m" />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-maxConsumers">Max consumers</label>
+        <input
+          type="number"
+          id="node-input-maxConsumers"
+          style="width: 110px"
+          placeholder="-1"
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-maxMsgsPerSubject">Max / subject</label>
+        <input
+          type="number"
+          id="node-input-maxMsgsPerSubject"
+          style="width: 110px"
+          placeholder="-1"
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-maxMsgSize">Max msg size</label>
+        <input
+          type="number"
+          id="node-input-maxMsgSize"
+          style="width: 110px"
+          placeholder="-1"
+        />
+        bytes
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-replicas">Replicas</label>
+        <input
+          type="number"
+          id="node-input-replicas"
+          style="width: 110px"
+          placeholder="1"
+          min="1"
+          max="5"
+        />
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <label for="node-input-persistMode">Persist mode</label>
+        <select id="node-input-persistMode">
+          <option value="default">Sync to disk</option>
+          <option value="async">Async</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-sealed"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-sealed" style="width: auto"
+          >Sealed (read-only)</label
+        >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-denyDelete"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-denyDelete" style="width: auto"
+          >Deny delete</label
+        >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-denyPurge"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-denyPurge" style="width: auto">Deny purge</label>
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-ops="publish create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-allowRollupHdrs"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-allowRollupHdrs" style="width: auto"
+          >Allow rollup headers</label
+        >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-allowMsgTtl"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-allowMsgTtl" style="width: auto"
+          >Allow message TTL</label
+        >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-allowMsgSchedules"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-allowMsgSchedules" style="width: auto"
+          >Allow message schedules</label
+        >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-allowDirect"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-allowDirect" style="width: auto"
+          >Allow direct get</label
+        >
+      </div>
+      <div
+        class="form-row stream-pub-row"
+        data-create="1"
+        data-fixed="1"
+        data-ops="publish create update"
+      >
+        <input
+          type="checkbox"
+          id="node-input-allowAtomic"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-allowAtomic" style="width: auto"
+          >Allow atomic batch</label
+        >
       </div>
     </div>
-
-    <!-- Schedule -->
-    <div class="nats-section" id="schedule-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-clock-o"></i>
-          <span>Schedule</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
-      </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-calendar"></i>Schedule Type</label>
-          <select id="node-input-scheduleType">
-            <option value="none">None (publish immediately)</option>
-            <option value="at">One-time (ISO date)</option>
-            <option value="cron">Recurring (cron)</option>
-          </select>
-          <div class="form-tips">Only applies when the outgoing message doesn't already set <code>msg.schedule</code> or <code>msg.options.schedule</code> - those always win. The stream also needs "Allow Message Schedules" enabled below.</div>
-        </div>
-        <div class="nats-form-row" id="schedule-at-row">
-          <label><i class="fa fa-calendar-check-o"></i>Fire At (ISO date)</label>
-          <input type="text" id="node-input-scheduleAt" placeholder="2026-01-01T00:00:00Z">
-          <div class="form-tips">Requires the supported nats-server floor: &ge;2.14.0</div>
-        </div>
-        <div class="nats-form-row" id="schedule-cron-row">
-          <label><i class="fa fa-repeat"></i>Cron Expression</label>
-          <input type="text" id="node-input-scheduleCron" placeholder="0 0 5 * * *">
-          <div class="form-tips">6 fields: sec min hr dom mon dow. Requires nats-server &ge;2.14.0.</div>
-        </div>
-        <div class="nats-form-row" id="schedule-timezone-row">
-          <label><i class="fa fa-globe"></i>Timezone (optional)</label>
-          <input type="text" id="node-input-scheduleTimezone" placeholder="America/Denver">
-          <div class="form-tips">IANA name. Empty uses the server default (UTC). Requires nats-server &ge;2.14.0.</div>
-        </div>
-        <div class="nats-form-row" id="schedule-target-row">
-          <label><i class="fa fa-paper-plane"></i>Delivery Target Subject</label>
-          <input type="text" id="node-input-scheduleTarget" placeholder="orders.processed">
-          <div class="form-tips">Subject the scheduled message is delivered to.</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Optimistic Concurrency -->
-    <div class="nats-section" id="expect-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-shield"></i>
-          <span>Optimistic Concurrency</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
-      </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-hashtag"></i>Expect Last Msg ID</label>
-          <input type="text" id="node-input-expectLastMsgID" placeholder="optional">
-          <div class="form-tips">Reject the publish unless the stream's last message ID matches. Overridable via <code>msg.expectLastMsgID</code>. Only applies when nothing already set <code>msg.options.expect</code>.</div>
-        </div>
-        <div class="nats-form-row">
-          <label><i class="fa fa-list-ol"></i>Expect Last Sequence</label>
-          <input type="number" id="node-input-expectLastSequence" placeholder="optional">
-          <div class="form-tips">Reject the publish unless the stream's last sequence matches. Overridable via <code>msg.expectLastSequence</code>. Other <code>StreamExpectations</code> fields (stream name, last-subject-sequence) stay reachable only via <code>msg.options.expect</code>.</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Stream Settings -->
-    <div class="nats-section" id="stream-settings-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-sliders"></i>
-          <span>Stream Settings</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
-      </div>
-      <div class="nats-section-content">
-        <div class="nats-grid">
-          <div class="nats-form-row create-only">
-            <label><i class="fa fa-archive"></i>Retention Policy</label>
-            <select id="node-input-retention">
-              <option value="limits">Limits</option>
-              <option value="interest">Interest</option>
-              <option value="workqueue">WorkQueue</option>
-            </select>
-            <div class="form-tips">Cannot be changed after creation</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label><i class="fa fa-hdd-o"></i>Storage</label>
-            <select id="node-input-storage">
-              <option value="file">File</option>
-              <option value="memory">Memory</option>
-            </select>
-            <div class="form-tips">Cannot be changed after creation</div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-trash"></i>Discard Policy</label>
-            <select id="node-input-discard">
-              <option value="old">Old</option>
-              <option value="new">New</option>
-            </select>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-compress"></i>Compression</label>
-            <select id="node-input-compression">
-              <option value="none">None</option>
-              <option value="s2">S2</option>
-            </select>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Limits -->
-    <div class="nats-section" id="stream-limits-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-tachometer"></i>
-          <span>Limits</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
-      </div>
-      <div class="nats-section-content">
-        <div class="nats-grid">
-          <div class="nats-form-row">
-            <label><i class="fa fa-list-ol"></i>Max Messages</label>
-            <input type="number" id="node-input-maxMessages" placeholder="-1 (unlimited)">
-            <div class="form-tips">-1 for unlimited</div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-database"></i>Max Bytes</label>
-            <input type="number" id="node-input-maxBytes" placeholder="-1 (unlimited)">
-            <div class="form-tips">-1 for unlimited</div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-clock-o"></i>Max Age</label>
-            <input type="text" id="node-input-maxAge" placeholder="24h">
-            <div class="form-tips">e.g. 1h, 24h, 7d</div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-window-restore"></i>Duplicate Window</label>
-            <input type="text" id="node-input-duplicateWindow" placeholder="2m">
-            <div class="form-tips">Deduplication time window</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label><i class="fa fa-users"></i>Max Consumers</label>
-            <input type="number" id="node-input-maxConsumers" placeholder="-1 (unlimited)">
-            <div class="form-tips">-1 for unlimited. Cannot be changed after creation</div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-filter"></i>Max Msgs/Subject</label>
-            <input type="number" id="node-input-maxMsgsPerSubject" placeholder="-1 (unlimited)">
-            <div class="form-tips">-1 for unlimited</div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-file-o"></i>Max Msg Size</label>
-            <input type="number" id="node-input-maxMsgSize" placeholder="-1 (unlimited)">
-            <div class="form-tips">Max single message size in bytes</div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-copy"></i>Replicas</label>
-            <input type="number" id="node-input-replicas" placeholder="1" min="1" max="5">
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Advanced Options -->
-    <div class="nats-section" id="stream-advanced-section">
-      <div class="nats-section-header collapsed">
-        <div class="nats-section-title">
-          <i class="fa fa-cogs"></i>
-          <span>Advanced Options</span>
-        </div>
-        <i class="fa fa-chevron-right nats-section-toggle"></i>
-      </div>
-      <div class="nats-section-content" style="display: none;">
-        <div class="nats-grid">
-          <div class="nats-form-row">
-            <label>
-              <input type="checkbox" id="node-input-sealed" style="width: auto; margin-right: 8px;">
-              <i class="fa fa-lock"></i>Sealed
-            </label>
-            <div class="form-tips">Seal stream (read-only)</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label>
-              <input type="checkbox" id="node-input-denyDelete" style="width: auto; margin-right: 8px;">
-              <i class="fa fa-ban"></i>Deny Delete
-            </label>
-            <div class="form-tips">Prevent message deletion. Cannot be changed after creation</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label>
-              <input type="checkbox" id="node-input-denyPurge" style="width: auto; margin-right: 8px;">
-              <i class="fa fa-ban"></i>Deny Purge
-            </label>
-            <div class="form-tips">Prevent stream purging. Cannot be changed after creation</div>
-          </div>
-          <div class="nats-form-row">
-            <label>
-              <input type="checkbox" id="node-input-allowRollupHdrs" style="width: auto; margin-right: 8px;">
-              <i class="fa fa-compress"></i>Allow Rollup Headers
-            </label>
-            <div class="form-tips">Enable header rollups</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label>
-              <input type="checkbox" id="node-input-allowMsgTtl" style="width: auto; margin-right: 8px;">
-              <i class="fa fa-hourglass-half"></i>Allow Message TTL
-            </label>
-            <div class="form-tips">Allow per-message TTL. Can only be enabled at creation</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label>
-              <input type="checkbox" id="node-input-allowMsgSchedules" style="width: auto; margin-right: 8px;">
-              <i class="fa fa-clock-o"></i>Allow Message Schedules
-            </label>
-            <div class="form-tips">Enable delayed delivery. Cannot be disabled after enabling</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label>
-              <input type="checkbox" id="node-input-allowDirect" style="width: auto; margin-right: 8px;">
-              <i class="fa fa-bolt"></i>Allow Direct Get
-            </label>
-            <div class="form-tips">Enables the faster jsm.direct.getMessage() read path (used by nats-suite-stream-consumer's "Get Message" operation) instead of the always-available manager-level jsm.streams.getMessage()</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label>
-              <input type="checkbox" id="node-input-allowAtomic" style="width: auto; margin-right: 8px;">
-              <i class="fa fa-list-ol"></i>Allow Atomic Batch Publish
-            </label>
-            <div class="form-tips">Required for the "Batch Publish (atomic)" operation below. Can be freely enabled/disabled later, same as "Allow Direct Get" above.</div>
-          </div>
-          <div class="nats-form-row create-only">
-            <label><i class="fa fa-hdd-o"></i>Persist Mode</label>
-            <select id="node-input-persistMode">
-              <option value="default">Default (sync to disk before ack)</option>
-              <option value="async">Async (higher throughput, some durability risk)</option>
-            </select>
-            <div class="form-tips">Async only takes effect on file-storage streams. Fixed at stream creation - the server rejects any later attempt to change it on an existing stream, unlike "Allow Direct" above.</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="nats-suite-stream-publisher">
-  Publishes messages to NATS JetStream with persistence and acknowledgment, and manages JetStream streams.
+Publishes messages to a JetStream stream, or manages streams (create, update, info, delete, purge, list, atomic batch).
 
-  ### Operations
+### Inputs
 
-  This node supports multiple operations for stream management and message publishing:
+: payload (any) : the data to publish; for create and update, a native stream configuration
+: subject (string, optional) : target subject; overrides the Subject field
+: headers (object, optional) : message headers
+: _msgID (string, optional) : message ID for deduplication within the Dedup window
+: options (object, optional) : native `JetStreamPublishOptions` (timeout, retries, expect, ttl, schedule, cancelSchedule)
+: schedule (object, optional) : alias for `msg.options.schedule`; overrides the Schedule fields
+: cancelSchedule (object, optional) : alias for `msg.options.cancelSchedule`
+: expectLastMsgID (string, optional) : reject the publish unless the stream's last message ID matches; overrides Expect msg ID
+: expectLastSequence (number, optional) : reject the publish unless the stream's last sequence matches; overrides Expect seq
+: operation (string, optional) : `create`, `update`, `update-subjects`, `info`, `delete`, `purge`, `list`, `batch-publish`; overrides the Operation field
+: stream (string, optional) : stream name; overrides the Stream field
+: subjects (string[] | string, optional) : subjects of the stream, for create and update
+: retention, maxMessages, maxBytes, maxAge : stream limits, for create and update
+: batch (array, optional) : for batch publish, at least 2 items `{ subject, payload, headers?, expect?, ack? }`
 
-  #### Publish Messages (default)
+### Outputs
 
-  Publishes messages to a JetStream stream with persistence and acknowledgment.
+: payload (object) : the result of a stream operation; for a batch publish, the `BatchAck`
+: sequence (number) : sequence of the published message
+: stream (string) : the stream of the published message
+: subject (string) : the subject of the published message
+: published (boolean) : `true` when the publish succeeded
+: _duplicate (boolean, optional) : `true` when the server found a duplicate
+: operation (string) : the operation that ran
+: config (object, optional) : the stream configuration (info, create, update)
+: state (object, optional) : message count, bytes and other state (info)
 
-  **Create Stream on initialization**: When enabled, the stream is automatically created when the node initializes or reconnects, using the configured stream settings. When disabled, the node assumes the stream already exists and will only publish messages to it - no stream configuration options are shown.
+### Details
 
-  **Schedule** (Publish mode only): configure a one-time (ISO date) or recurring (cron) delayed delivery without hand-building `msg.schedule`. Requires the stream's "Allow Message Schedules" option and the supported nats-server floor of &ge;2.14.0. A message that already sets `msg.schedule` or `msg.options.schedule` always overrides these fields.
+**Create stream if missing** (publish): the node creates the stream at start and after a reconnect, with the settings on the Advanced tab. Turn it off when the stream exists.
 
-  **Optimistic Concurrency** (Publish mode only): "Expect Last Msg ID" and "Expect Last Sequence" reject the publish unless the stream's real state matches, without hand-building `msg.options.expect`. A message that already sets `msg.options.expect` always wins over these fields. Other `StreamExpectations` fields (expected stream name, last-subject-sequence) stay reachable only via `msg.options.expect`.
+**Operations.** Create and Update use the settings on the Advanced tab. Update subjects changes only the subjects. Delete removes the stream and its messages. Purge removes the messages and keeps the stream. Batch publish sends `msg.batch` as one atomic batch: the stream needs "Allow atomic batch", the server stops an incomplete batch after 10 seconds, and a batch has at most 1000 messages and a stream at most 50 open batches. Nothing is stored unless the whole batch commits.
 
-  **Persist Mode**: "Default" syncs to disk before acknowledging a publish (strongest durability). "Async" acknowledges before the disk sync completes, trading some durability for throughput - only takes effect on file-storage streams. Fixed at stream creation - confirmed against a real broker that the server rejects any later attempt to change it on an existing stream ("stream configuration update can not change persist mode"), unlike "Allow Direct" (freely toggleable) or "Allow Message TTL"/"Allow Message Schedules" (one-way latches) above. Set it correctly at creation time; changing it later means recreating the stream.
+**Settings that cannot change after creation:** Retention, Storage, Max consumers, Persist mode, Deny delete, Deny purge. "Allow message TTL" and "Allow message schedules" can only be turned on. Update does not show the fixed settings.
 
-  #### Create Stream
+**Persist mode.** "Sync to disk" waits for the disk before it acknowledges. "Async" acknowledges first: faster, with a small risk of loss. It applies to file storage only.
 
-  Creates a new JetStream stream with the configured settings. The node will display **"stream {name} created"** for 2 seconds upon successful creation, then return to showing the connection state.
+**Schedule** (publish): one time (ISO date) or recurring (cron with 6 fields) delayed delivery to the Target subject. It needs "Allow message schedules" on the stream and nats-server 2.14.0 or later. A `msg.schedule` or `msg.options.schedule` always wins. For `every`, `rollup`, `ttl` or a schedule set at run time, use `msg.schedule`.
 
-  #### Update Stream
+**Expect msg ID and Expect seq** reject the publish unless the stream state matches. `msg.options.expect` always wins.
 
-  Updates an existing stream's configuration. Can be triggered via node configuration or by sending a message with `msg.operation = "update"`.
+**Allow direct get** lets the "stream consume" node read a message by sequence with the faster direct path.
 
-  #### Update Subjects Only
+**Status.** "connected" (green), "connecting" (yellow ring), "disconnected" (red ring), "stream created", "stream updated" or "stream deleted" (green, 2 seconds), "error: ..." (red ring).
 
-  Updates only the subject patterns for an existing stream without changing other settings.
+### Examples
 
-  #### Stream Info
+Publish a message:
 
-  Retrieves detailed information about a stream including configuration, state, and statistics.
+```
+msg.subject = "sensor.temperature";
+msg.payload = { value: 22.5, unit: "C" };
+return msg;
+```
 
-  #### Delete Stream
+Create a stream:
 
-  Permanently deletes a stream and all its messages.
+```
+msg.operation = "create";
+msg.stream = "my-stream";
+msg.subjects = ["data.>"];
+msg.maxMessages = 1000;
+msg.maxAge = "24h";
+return msg;
+```
 
-  #### Purge Stream
+Schedule a message:
 
-  Removes all messages from a stream while keeping the stream itself.
+```
+msg.subject = "schedules.orders." + msg._msgid;
+msg.schedule = {
+  specification: { at: new Date(Date.now() + 30000).toISOString() },
+  target: "orders"
+};
+return msg;
+```
 
-  #### List Streams
-
-  Lists all available streams in the JetStream server.
-
-  #### Batch Publish (atomic)
-
-  Publishes multiple messages to the target stream atomically, via
-  `JetStreamClient.startBatch()`/`.add()`/`.commit()`. Requires "Allow Atomic
-  Batch Publish" enabled on the stream.
-
-  Input is `msg.batch`, an array of at least 2 items (the underlying API
-  requires a start message and a commit message, each of which publishes a
-  real message - a 1-item batch isn't representable): `{ subject, payload,
-headers?, expect?, ack? }`. `expect` (optimistic concurrency) is only
-  supported on the first item; `ack` on a middle item makes that one
-  message's `add()` call wait for a server round trip instead of firing and
-  forgetting. Nothing is durably published unless the whole batch commits -
-  an error partway through leaves nothing on the stream (the server abandons
-  an incomplete batch after 10 seconds of inactivity). Server limits: at
-  most 1000 messages per batch, at most 50 concurrent batches per stream.
-
-  Output: `msg.payload` is the real `BatchAck` (`{ batch, count, stream,
-seq, duplicate }`) from the commit call.
-
-  ### Inputs (Publish)
-
-  : payload (any) : Data to publish to the stream
-  : subject (string, optional) : Target subject (overrides default subject configuration)
-  : headers (object, optional) : Message headers to attach
-  : _msgID (string, optional) : Optional message ID for deduplication within the duplicate window
-  : options (object, optional) : Native `JetStreamPublishOptions`, including timeout, retries, expect, ttl, schedule, and cancelSchedule
-  : schedule (object, optional) : Convenience alias for `msg.options.schedule`
-  : cancelSchedule (object, optional) : Convenience alias for `msg.options.cancelSchedule`
-  : expectLastMsgID (string, optional) : Reject the publish unless the stream's last message ID matches. Overrides the node's Expect Last Msg ID field
-  : expectLastSequence (number, optional) : Reject the publish unless the stream's last sequence matches. Overrides the node's Expect Last Sequence field
-
-  ### Inputs (Stream Operations)
-
-  : operation (string, optional) : Operation to perform: "create", "update", "update-subjects", "info", "delete", "purge", "list"
-  : stream (string, optional) : Stream name (overrides node configuration)
-  : payload (object, optional) : For create/update operations: full stream configuration in NATS native format. See [NATS Stream Configuration](https://docs.nats.io/nats-concepts/jetstream/streams)
-  : subjects (string[] | string, optional) : Subject patterns for the stream (array or comma-separated string)
-  : retention (string, optional) : Retention policy: "limits", "interest", or "workqueue"
-  : maxMessages (number, optional) : Maximum number of messages (-1 for unlimited)
-  : maxBytes (number, optional) : Maximum total bytes (-1 for unlimited)
-  : maxAge (string, optional) : Maximum message age (e.g., "24h", "7d")
-
-  ### Outputs (Publish)
-
-  : sequence (number) : Message sequence number in the stream
-  : stream (string) : Stream name where message was published
-  : published (boolean) : True if published successfully, false on error
-  : subject (string) : Subject where message was published
-  : _duplicate (boolean, optional) : True if message was detected as a duplicate
-
-  ### Outputs (Stream Operations)
-
-  : payload (object) : Operation result containing success status, stream name, and relevant data
-  : operation (string) : The operation that was performed
-  : config (object, optional) : Stream configuration (for info, create, update operations)
-  : state (object, optional) : Stream state including message count, bytes, etc. (for info operation)
-
-  ### Stream Configuration
-
-  Streams can be configured with various settings (only visible when "Create Stream on initialization" is enabled in Publish mode):
-
-  - **Stream Name**: Unique identifier for the stream
-  - **Subject Pattern**: Wildcards pattern for subjects captured (e.g., "sensor.*")
-  - **Retention Policy**: How messages are retained (limits/interest/workqueue)
-  - **Storage**: File-based (persistent) or memory-based (fast but volatile)
-  - **Limits**: Max messages, bytes, age, and per-subject limits
-  - **Deduplication**: Time window for detecting duplicate messages
-  - **Replicas**: Number of stream replicas for high availability
-
-  ### Node Status
-
-  The node displays its current state:
-
-  - **connected** (green): Connected to NATS server
-  - **connecting** (yellow): Attempting to connect
-  - **disconnected** (red): Not connected
-  - **stream {name} created** (green, 2 seconds): Stream successfully created
-
-  ### Examples
-
-  #### Publish Message
-
-  ```
-  msg.subject = "sensor.temperature";
-  msg.payload = { value: 22.5, unit: "C" };
-  return msg;
-  ```
-
-  #### Create Stream Programmatically (Simple)
-
-  ```
-  msg.operation = "create";
-  msg.stream = "my-stream";
-  msg.subjects = ["data.>"];
-  msg.retention = "limits";
-  msg.maxMessages = 1000;
-  msg.maxAge = "24h";
-  return msg;
-  ```
-
-  #### Create Stream Programmatically (Native NATS Format)
-
-  ```
-  msg.operation = "create";
-  msg.payload = {
-      name: "my-stream",
-      subjects: ["data.>"],
-      retention: "limits",
-      max_msgs: 1000,
-      max_age: 86400000000000,  // 24h in nanoseconds
-      storage: "file"
-  };
-  return msg;
-  ```
-
-  #### Get Stream Info
-
-  ```
-  msg.operation = "info";
-  msg.stream = "my-stream";
-  return msg;
-  ```
-
-  #### Schedule a Message
-
-  The Schedule section's editor fields cover one-time and cron scheduling without a Function node - set **Schedule Type** to "One-time (ISO date)" or "Recurring (cron)", fill in **Fire At**/**Cron Expression** and **Delivery Target Subject**, and every publish through this node is scheduled automatically.
-
-  For anything the editor fields don't cover (`every`, `predefined`, `rollup`, `source`, `ttl`, or a schedule decided at runtime), set `msg.schedule` directly - it always overrides the editor fields:
-
-  ```
-  msg.subject = "schedules.orders." + msg._msgid;
-  msg.schedule = {
-    specification: { at: new Date(Date.now() + 30000).toISOString() },
-    target: "orders"
-  };
-  return msg;
-  ```
-
-  ### Details
-
-  This node provides comprehensive JetStream stream management alongside message publishing. When publishing, messages receive acknowledgments and sequence numbers. The stream is automatically created on startup if it doesn't exist, with configuration from the node settings.
-
-  For advanced use cases, stream operations can be performed programmatically by setting `msg.operation` to the desired action. Stream configurations can be provided either as individual message properties or as a complete NATS-native configuration object in `msg.payload`.
-
-  For more information about NATS JetStream stream configuration, see the [NATS JetStream Streams Documentation](https://docs.nats.io/nats-concepts/jetstream/streams).
+See [JetStream streams](https://docs.nats.io/nats-concepts/jetstream/streams) for the stream settings.
 </script>

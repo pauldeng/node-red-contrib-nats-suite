@@ -31,7 +31,9 @@ module.exports = function (RED) {
     this.enableTracing = !!n.enableTracing;
     this.traceDestination = (n.traceDestination || '').trim();
 
-    const isDebug = !!n.debug;
+    // Read by the nodes that use this server (one switch for all of them).
+    this.debug = !!n.debug;
+    const isDebug = this.debug;
 
     if (isDebug) {
       this.log(`[NATS] Configuration loaded:`);

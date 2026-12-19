@@ -23,7 +23,7 @@ module.exports = function (RED) {
     let service = null;
     let closing = false;
     let healthWaitAbort = null;
-    const isDebug = !!config.debug;
+    const isDebug = !!this.serverConfig.debug;
 
     // Service state
     let isServiceRunning = false;
@@ -83,9 +83,7 @@ module.exports = function (RED) {
               node.status({
                 fill: 'green',
                 shape: 'dot',
-                text: isServiceRunning
-                  ? `${config.serviceName || 'default-service'} (running)`
-                  : 'connected',
+                text: isServiceRunning ? 'running' : 'connected',
               });
             } else if (config.mode === 'health') {
               node.status({ fill: 'green', shape: 'dot', text: 'connected' });
@@ -237,7 +235,7 @@ module.exports = function (RED) {
             node.status({
               fill: 'green',
               shape: 'dot',
-              text: `${serviceName} (${serviceStats.requests} reqs)`,
+              text: 'running',
             });
           } catch (err) {
             serviceStats.errors++;
@@ -274,7 +272,7 @@ module.exports = function (RED) {
         node.status({
           fill: 'green',
           shape: 'dot',
-          text: `${serviceName} (running)`,
+          text: 'running',
         });
       } catch (err) {
         if (service && !isServiceRunning) {
@@ -896,7 +894,7 @@ module.exports = function (RED) {
             node.status({
               fill: 'green',
               shape: 'dot',
-              text: `${config.serviceName || 'default-service'} (running)`,
+              text: 'running',
             });
             send(msg);
             done();

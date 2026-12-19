@@ -125,3 +125,21 @@ test('server config dialog persists edits and opens a 1.0.1 flow', async ({
   await E.closeDialog(page, { save: false, config: true });
   expect(errors).toEqual([]);
 });
+
+test('1.0.1 stream-consumer without dataformat stays valid after Done', async ({
+  page,
+  nr,
+  errors,
+}) => {
+  await nr.deploy(
+    JSON.parse(fs.readFileSync(path.join(LEGACY, '02-jetstream.json'), 'utf8'))
+  );
+  await E.gotoEditor(page, nr);
+  await E.openNode(page, 'stream-consumer');
+  await expect(page.locator('#node-input-dataformat')).not.toHaveValue('');
+  await E.closeDialog(page);
+  expect(
+    await page.evaluate(() => RED.nodes.node('stream-consumer').valid)
+  ).toBe(true);
+  expect(errors).toEqual([]);
+});

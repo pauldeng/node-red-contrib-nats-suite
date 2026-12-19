@@ -12,7 +12,6 @@ module.exports = function (RED) {
     RED.nodes.createNode(this, config);
     const node = this;
 
-    const isDebug = !!config.debug;
     const mode = config.mode || 'publish';
     const enableTopicOverride = !!config.enableTopicOverride;
     const requestTimeout = config.requestTimeout || 5000;
@@ -30,24 +29,11 @@ module.exports = function (RED) {
 
     this.config = resolveServer(RED, node, config);
     if (!this.config) return;
+    const isDebug = !!this.config.debug; // the server config's "Debug logging"
 
     const detachStatus = attachStatus(node, this.config, {
       connected: () => {
         setStatusGreen();
-      },
-      disconnected: statusInfo => {
-        node.status({
-          fill: 'red',
-          shape: 'ring',
-          text: `disconnected (${statusInfo.reconnectAttempts || 0})`,
-        });
-      },
-      connecting: statusInfo => {
-        node.status({
-          fill: 'yellow',
-          shape: 'ring',
-          text: `connecting (${statusInfo.reconnectAttempts || 0})`,
-        });
       },
     });
 
@@ -142,7 +128,7 @@ module.exports = function (RED) {
       }
       const startTime = Date.now();
 
-      node.status({ fill: 'blue', shape: 'ring', text: `request: ${subject}` });
+      node.status({ fill: 'blue', shape: 'ring', text: 'requesting' });
 
       try {
         const response = await natsnc.request(subject, requestPayload, {
@@ -204,7 +190,7 @@ module.exports = function (RED) {
         node.status({
           fill: isTimeout ? 'yellow' : 'red',
           shape: 'ring',
-          text: isTimeout ? `timeout: ${requestTimeout}ms` : 'request failed',
+          text: isTimeout ? 'error: timeout' : 'error: request failed',
         });
         restoreStatusSoon();
         send(msg);
@@ -301,7 +287,7 @@ module.exports = function (RED) {
       node.status({
         fill: 'blue',
         shape: 'ring',
-        text: `requestMany: ${subject}`,
+        text: 'requesting',
       });
 
       try {
@@ -343,7 +329,11 @@ module.exports = function (RED) {
           message: requestManyErr.message || 'Request Many failed',
           code: requestManyErr.code || 'REQUEST_MANY_FAILED',
         };
-        node.status({ fill: 'red', shape: 'ring', text: 'requestMany failed' });
+        node.status({
+          fill: 'red',
+          shape: 'ring',
+          text: 'error: request failed',
+        });
         restoreStatusSoon();
         send(msg);
         return msg.error;

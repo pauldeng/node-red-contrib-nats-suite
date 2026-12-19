@@ -54,15 +54,21 @@
     },
     paletteLabel: 'nats server',
     oneditprepare: function () {
-      // Collapsible sections
-      $('.nats-section-header').on('click', function () {
-        const $header = $(this);
-        const $content = $header.next('.nats-section-content');
-        const $icon = $header.find('.nats-section-toggle');
-        $content.slideToggle(200);
-        $icon.toggleClass('fa-chevron-down fa-chevron-right');
-        $header.toggleClass('collapsed');
+      // A 1.0.1 node may lack newer properties: show the default, not an empty select.
+      $.each(this._def.defaults, (k, d) => {
+        const $s = $('#node-config-input-' + k);
+        if ($s.is('select') && $s.val() === null) $s.val(d.value);
       });
+      const tabs = RED.tabs.create({
+        id: 'nats-suite-server-tabs',
+        onchange: tab => {
+          $('#nats-suite-server-tabs-content').children().hide();
+          $('#' + tab.id).show();
+        },
+      });
+      tabs.addTab({ id: 'server-tab-connection', label: 'Connection' });
+      tabs.addTab({ id: 'server-tab-security', label: 'Security' });
+      tabs.addTab({ id: 'server-tab-advanced', label: 'Advanced' });
 
       // Auth method handler
       const updateAuthFields = () => {
@@ -73,17 +79,17 @@
         // One NKey seed field, shared by JWT and NKey.
         switch (authMethod) {
           case 'userpass':
-            $('#auth-userpass-section').slideDown(200);
+            $('#auth-userpass-section').show();
             break;
           case 'token':
-            $('#auth-token-section').slideDown(200);
+            $('#auth-token-section').show();
             break;
           case 'jwt':
-            $('#auth-jwt-section').slideDown(200);
-            $('#auth-nkey-section').slideDown(200);
+            $('#auth-jwt-section').show();
+            $('#auth-nkey-section').show();
             break;
           case 'nkey':
-            $('#auth-nkey-section').slideDown(200);
+            $('#auth-nkey-section').show();
             break;
         }
       };
@@ -91,9 +97,9 @@
       // Checkbox-driven section toggle (TLS, Tracing, ...)
       const makeCheckboxToggle = (checkboxSel, sectionSel) => () => {
         if ($(checkboxSel).is(':checked')) {
-          $(sectionSel).slideDown(200);
+          $(sectionSel).show();
         } else {
-          $(sectionSel).slideUp(200);
+          $(sectionSel).hide();
         }
       };
       const updateTLSFields = makeCheckboxToggle(
@@ -117,335 +123,158 @@
 </script>
 
 <script type="text/x-red" data-template-name="nats-suite-server">
-  <style>
-    .nats-server-config {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-    .nats-section {
-      background: var(--red-ui-form-background);
-      border: 1px solid var(--red-ui-form-input-border-color);
-      border-radius: 8px;
-      margin-bottom: 12px;
-      overflow: hidden;
-    }
-    .nats-section-header {
-      background: var(--red-ui-secondary-background);
-      padding: 10px 14px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--red-ui-form-input-border-color);
-      user-select: none;
-    }
-    .nats-section-header.collapsed { border-bottom: none; }
-    .nats-section-title {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 600;
-      font-size: 13px;
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-section-title i {
-      width: 18px;
-      text-align: center;
-      font-size: 14px;
-    }
-    .nats-section-toggle {
-      color: var(--red-ui-secondary-text-color);
-      font-size: 11px;
-    }
-    .nats-section-content { padding: 14px; }
-    .nats-form-row { margin-bottom: 12px; }
-    .nats-form-row:last-child { margin-bottom: 0; }
-    .nats-form-row label {
-      display: block;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--red-ui-form-text-color);
-      margin-bottom: 5px;
-    }
-    .nats-form-row label i {
-      margin-right: 6px;
-      width: 14px;
-      text-align: center;
-    }
-    .nats-form-row input[type="text"],
-    .nats-form-row input[type="password"],
-    .nats-form-row input[type="number"],
-    .nats-form-row select,
-    .nats-form-row textarea {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid var(--red-ui-form-input-border-color);
-      border-radius: 6px;
-      font-size: 13px;
-      background: var(--red-ui-form-input-background);
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-form-row input:focus,
-    .nats-form-row select:focus,
-    .nats-form-row textarea:focus {
-      border-color: var(--red-ui-form-input-focus-color);
-      outline: none;
-    }
-    .nats-form-row input[type="number"] { width: 120px; }
-    .nats-form-row textarea {
-      font-family: 'Monaco', 'Menlo', monospace;
-      font-size: 11px;
-      resize: vertical;
-    }
-    .nats-checkbox-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 0;
-    }
-    .nats-checkbox-row input[type="checkbox"] {
-      width: 16px;
-      height: 16px;
-      cursor: pointer;
-    }
-    .nats-checkbox-row label {
-      margin: 0;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--red-ui-form-text-color);
-      cursor: pointer;
-    }
-    .nats-checkbox-row label i {
-      margin-right: 8px;
-    }
-    .nats-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-    .nats-auth-section {
-      display: none;
-      padding-top: 12px;
-      border-top: 1px dashed var(--red-ui-form-input-border-color);
-      margin-top: 8px;
-    }
-    .nats-unit {
-      font-size: 12px;
-      color: var(--red-ui-form-placeholder-color);
-      margin-left: 8px;
-    }
-    .nats-inline-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-  </style>
-
-  <div class="nats-server-config">
-
-    <!-- Connection -->
-    <div class="nats-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-server"></i>
-          <span>Connection</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+  <div class="form-row">
+    <ul style="margin-bottom:20px" id="nats-suite-server-tabs"></ul>
+  </div>
+  <div id="nats-suite-server-tabs-content">
+    <div id="server-tab-connection" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-server"><i class="fa fa-link"></i> Server URL</label>
+        <input type="text" id="node-config-input-server" placeholder="nats://localhost:4222" style="width:70%">
       </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-link"></i>NATS Server URL</label>
-          <input type="text" id="node-config-input-server" placeholder="nats://localhost:4222">
-          <div class="form-tips">
-            Examples: <code>nats://localhost:4222</code>, <code>nats://server1:4222,nats://server2:4222</code>. No <code>user:pass@</code> or <code>token@</code>: use the credential fields below.
-          </div>
-        </div>
-
-        <div class="nats-checkbox-row">
-          <input type="checkbox" id="node-config-input-debug">
-          <label for="node-config-input-debug"><i class="fa fa-bug"></i>Enable Debug Logging</label>
-        </div>
+      <div class="form-tips">
+        Separate the URLs of a cluster with commas. No <code>user:pass@</code> or <code>token@</code>: use the Security tab.
       </div>
     </div>
-
-    <!-- Security & Authentication -->
-    <div class="nats-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-shield"></i>
-          <span>Security & Authentication</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+    <div id="server-tab-security" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-authMethod"><i class="fa fa-key"></i> Auth</label>
+        <select id="node-config-input-authMethod" style="width:70%">
+          <option value="none">None</option>
+          <option value="userpass">Username / password</option>
+          <option value="token">Token</option>
+          <option value="jwt">JWT + NKey</option>
+          <option value="nkey">NKey</option>
+        </select>
       </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-key"></i>Authentication Method</label>
-          <select id="node-config-input-authMethod">
-            <option value="none">No Authentication</option>
-            <option value="userpass">Username / Password</option>
-            <option value="token">Token</option>
-            <option value="jwt">JWT + NKey</option>
-            <option value="nkey">NKey Only</option>
-          </select>
-        </div>
-
-        <!-- Username/Password -->
-        <div id="auth-userpass-section" class="nats-auth-section">
-          <div class="nats-grid">
-            <div class="nats-form-row">
-              <label><i class="fa fa-user"></i>Username</label>
-              <input type="text" id="node-config-input-user" placeholder="Username">
-            </div>
-            <div class="nats-form-row">
-              <label><i class="fa fa-lock"></i>Password</label>
-              <input type="password" id="node-config-input-pass" placeholder="Password">
-            </div>
-          </div>
-        </div>
-
-        <!-- Token -->
-        <div id="auth-token-section" class="nats-auth-section">
-          <div class="nats-form-row">
-            <label><i class="fa fa-ticket"></i>Authentication Token</label>
-            <input type="password" id="node-config-input-token" placeholder="Token">
-          </div>
-        </div>
-
-        <!-- JWT -->
-        <div id="auth-jwt-section" class="nats-auth-section">
-          <div class="nats-form-row">
-            <label><i class="fa fa-certificate"></i>JWT Token</label>
-            <textarea id="node-config-input-jwt" rows="3" placeholder="Paste JWT here..."></textarea>
-          </div>
-        </div>
-
-        <!-- NKey seed: the one input, shown for JWT + NKey and for NKey only -->
-        <div id="auth-nkey-section" class="nats-auth-section">
-          <div class="nats-form-row">
-            <label><i class="fa fa-fingerprint"></i>NKey Seed</label>
-            <textarea id="node-config-input-nkeySeed" rows="2" placeholder="Paste NKey seed here..."></textarea>
-          </div>
-        </div>
-
-        <!-- TLS -->
-        <div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--red-ui-form-input-border-color);">
-          <div class="nats-checkbox-row">
-            <input type="checkbox" id="node-config-input-enableTLS">
-            <label for="node-config-input-enableTLS"><i class="fa fa-lock"></i>Enable TLS/SSL Encryption</label>
-          </div>
-
-          <div id="tls-config-section" style="display: none; margin-top: 12px;">
-            <div class="nats-form-row">
-              <label><i class="fa fa-certificate"></i>CA Certificate Path</label>
-              <input type="text" id="node-config-input-tlsCaFile" placeholder="/path/to/ca.crt (optional)">
-            </div>
-            <div class="nats-grid">
-              <div class="nats-form-row">
-                <label><i class="fa fa-file-text-o"></i>Client Certificate</label>
-                <input type="text" id="node-config-input-tlsCertFile" placeholder="/path/to/client.crt">
-              </div>
-              <div class="nats-form-row">
-                <label><i class="fa fa-key"></i>Client Key</label>
-                <input type="text" id="node-config-input-tlsKeyFile" placeholder="/path/to/client.key">
-              </div>
-            </div>
-            <div class="nats-checkbox-row">
-              <input type="checkbox" id="node-config-input-tlsRejectUnauthorized" checked>
-              <label for="node-config-input-tlsRejectUnauthorized"><i class="fa fa-check-circle"></i>Verify Server Certificate</label>
-            </div>
-          </div>
-        </div>
+      <div id="auth-userpass-section" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-user"><i class="fa fa-user"></i> Username</label>
+        <input type="text" id="node-config-input-user" placeholder="" style="width:70%">
+      </div>
+      <div class="form-row">
+        <label for="node-config-input-pass"><i class="fa fa-lock"></i> Password</label>
+        <input type="password" id="node-config-input-pass" placeholder="" style="width:70%">
+      </div>
+      </div>
+      <div id="auth-token-section" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-token"><i class="fa fa-ticket"></i> Token</label>
+        <input type="password" id="node-config-input-token" placeholder="" style="width:70%">
+      </div>
+      </div>
+      <div id="auth-jwt-section" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-jwt"><i class="fa fa-certificate"></i> JWT</label>
+        <textarea id="node-config-input-jwt" rows="3" style="width:70%; resize:vertical"></textarea>
+      </div>
+      </div>
+      <div id="auth-nkey-section" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-nkeySeed"><i class="fa fa-key"></i> NKey seed</label>
+        <textarea id="node-config-input-nkeySeed" rows="2" style="width:70%; resize:vertical"></textarea>
+      </div>
+      </div>
+      <div class="form-row">
+        <span style="display:inline-block; width:100px"></span>
+        <label for="node-config-input-enableTLS" style="width:auto">
+          <input type="checkbox" id="node-config-input-enableTLS" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Enable TLS
+        </label>
+      </div>
+      <div id="tls-config-section" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-tlsCaFile"><i class="fa fa-certificate"></i> CA file</label>
+        <input type="text" id="node-config-input-tlsCaFile" placeholder="/path/to/ca.crt" style="width:70%">
+      </div>
+      <div class="form-row">
+        <label for="node-config-input-tlsCertFile"><i class="fa fa-file-text-o"></i> Cert file</label>
+        <input type="text" id="node-config-input-tlsCertFile" placeholder="/path/to/client.crt" style="width:70%">
+      </div>
+      <div class="form-row">
+        <label for="node-config-input-tlsKeyFile"><i class="fa fa-key"></i> Key file</label>
+        <input type="text" id="node-config-input-tlsKeyFile" placeholder="/path/to/client.key" style="width:70%">
+      </div>
+      <div class="form-row">
+        <span style="display:inline-block; width:100px"></span>
+        <label for="node-config-input-tlsRejectUnauthorized" style="width:auto">
+          <input type="checkbox" id="node-config-input-tlsRejectUnauthorized" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Verify server certificate
+        </label>
+      </div>
       </div>
     </div>
-
-    <!-- Connection Settings -->
-    <div class="nats-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-cogs"></i>
-          <span>Advanced Settings</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+    <div id="server-tab-advanced" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-reconnectTimeWait">Reconnect wait</label>
+        <input type="number" id="node-config-input-reconnectTimeWait" min="100" max="60000" placeholder="1000" style="width:100px"> <span>ms</span>
       </div>
-      <div class="nats-section-content">
-        <div class="nats-grid">
-          <div class="nats-form-row">
-            <label><i class="fa fa-clock-o"></i>Reconnect Wait</label>
-            <div class="nats-inline-row">
-              <input type="number" id="node-config-input-reconnectTimeWait" min="100" max="60000" placeholder="1000">
-              <span class="nats-unit">ms</span>
-            </div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-hourglass"></i>Connection Timeout</label>
-            <div class="nats-inline-row">
-              <input type="number" id="node-config-input-timeout" min="1000" max="60000" placeholder="10000">
-              <span class="nats-unit">ms</span>
-            </div>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-heartbeat"></i>Ping Interval</label>
-            <div class="nats-inline-row">
-              <input type="number" id="node-config-input-pingInterval" min="5000" max="120000" placeholder="30000">
-              <span class="nats-unit">ms</span>
-            </div>
-          </div>
-        </div>
-        <div class="nats-form-row">
-          <label><i class="fa fa-exclamation-triangle"></i>Max Ping Outs</label>
-          <div class="nats-inline-row">
-            <input type="number" id="node-config-input-maxPingOut" min="1" max="10" placeholder="3">
-            <span class="form-tips" style="margin: 0;">before disconnect</span>
-          </div>
-        </div>
-
-        <div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--red-ui-form-input-border-color);">
-          <div class="nats-checkbox-row">
-            <input type="checkbox" id="node-config-input-enableTracing">
-            <label for="node-config-input-enableTracing"><i class="fa fa-crosshairs"></i>Enable Message Tracing</label>
-          </div>
-          <div id="tracing-config-section" style="display: none; margin-top: 12px;">
-            <div class="nats-form-row">
-              <label><i class="fa fa-map-signs"></i>Trace Destination Subject</label>
-              <input type="text" id="node-config-input-traceDestination" placeholder="$SYS.trace.my-app">
-              <div class="form-tips">Publish/request and JetStream publish made through this connection report their delivery trace to this subject (KV, Object Store, and Service nodes aren't wired in yet). Applies to the whole connection - not configurable per node or per message.</div>
-            </div>
-          </div>
-        </div>
+      <div class="form-row">
+        <label for="node-config-input-timeout"><i class="fa fa-hourglass"></i> Timeout</label>
+        <input type="number" id="node-config-input-timeout" min="1000" max="60000" placeholder="10000" style="width:100px"> <span>ms</span>
+      </div>
+      <div class="form-row">
+        <label for="node-config-input-pingInterval"><i class="fa fa-heartbeat"></i> Ping interval</label>
+        <input type="number" id="node-config-input-pingInterval" min="5000" max="120000" placeholder="30000" style="width:100px"> <span>ms</span>
+      </div>
+      <div class="form-row">
+        <label for="node-config-input-maxPingOut"><i class="fa fa-exclamation-triangle"></i> Max ping out</label>
+        <input type="number" id="node-config-input-maxPingOut" min="1" max="10" placeholder="3" style="width:100px"> <span></span>
+      </div>
+      <div class="form-row">
+        <span style="display:inline-block; width:100px"></span>
+        <label for="node-config-input-enableTracing" style="width:auto">
+          <input type="checkbox" id="node-config-input-enableTracing" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Enable message tracing
+        </label>
+      </div>
+      <div id="tracing-config-section" style="display:none">
+      <div class="form-row">
+        <label for="node-config-input-traceDestination"><i class="fa fa-map-signs"></i> Trace subject</label>
+        <input type="text" id="node-config-input-traceDestination" placeholder="$SYS.trace.my-app" style="width:70%">
+      </div>
+      </div>
+      <div class="form-row">
+        <span style="display:inline-block; width:100px"></span>
+        <label for="node-config-input-debug" style="width:auto">
+          <input type="checkbox" id="node-config-input-debug" style="display:inline-block; width:auto; vertical-align:top; margin-right:6px;">Debug logging
+        </label>
       </div>
     </div>
-
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="nats-suite-server">
-  Configures a connection to a NATS server.
+Configures a connection to a NATS server.
 
-  ### Connection URL
+### Connection URL
 
-  Examples:
+Examples:
 
-  - `nats://localhost:4222` - Local server
-  - `nats://server1:4222,nats://server2:4222` - Cluster
+- `nats://localhost:4222` - Local server
+- `nats://server1:4222,nats://server2:4222` - Cluster
 
-  A URL with user info (`user:pass@host` or `token@host`) is rejected: the URL is exported with the flow. Put credentials in the authentication fields. If a credential was ever in an exported URL, rotate it.
+A URL with user info (`user:pass@host` or `token@host`) is rejected: the URL is exported with the flow. Put credentials in the authentication fields. If a credential was ever in an exported URL, rotate it.
 
-  ### Authentication
+### Authentication
 
-  - **None:** No authentication
-  - **Username/Password:** Basic auth
-  - **Token:** Single token
-  - **JWT + NKey:** NATS 2.x authentication
-  - **NKey:** Cryptographic auth
+- **None:** No authentication
+- **Username/Password:** Basic auth
+- **Token:** Single token
+- **JWT + NKey:** NATS 2.x authentication
+- **NKey:** Cryptographic auth
 
-  ### TLS/SSL
+### TLS/SSL
 
-  Enable TLS for encrypted connections. For mutual TLS (mTLS), provide client certificate and key.
+Enable TLS for encrypted connections. For mutual TLS (mTLS), provide client certificate and key.
 
-  ### Reconnection
+### Reconnection
 
-  Retries indefinitely using the native NATS reconnect loop and the configured reconnect wait.
+Retries indefinitely using the native NATS reconnect loop and the configured reconnect wait.
 
-  ### Message Tracing
+### Debug logging
 
-  One switch for the whole connection: when enabled, publish/request (`nats-suite-publish`) and JetStream publish (`nats-suite-stream-publisher`) made through it also report delivery trace to the configured destination subject. KV, Object Store, and Service nodes don't carry tracing yet. Not a per-message or per-node setting.
+Writes debug lines to the Node-RED log for this server and for every node that uses it.
+
+### Message Tracing
+
+One switch for the whole connection: when enabled, publish/request (`nats-suite-publish`) and JetStream publish (`nats-suite-stream-publisher`) made through it also report delivery trace to the configured destination subject. KV, Object Store, and Service nodes don't carry tracing yet. Not a per-message or per-node setting.
 </script>

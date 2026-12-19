@@ -41,7 +41,7 @@ module.exports = function (RED) {
     const baseQueueGroup = config.queueGroup || ''; // Base queue group from config (fallback)
 
     // Message logging: Only log if debug flag is set
-    const isDebug = !!config.debug;
+    const isDebug = !!this.config.debug; // the server config's "Debug logging"
 
     // Initialize with base subject if available
     if (baseSubject) {

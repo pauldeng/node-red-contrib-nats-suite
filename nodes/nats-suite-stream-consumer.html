@@ -29,518 +29,439 @@
       pullMinAckPending: { value: 0 },
       pullPriority: { value: 0 },
       dataformat: { value: 'auto', required: true },
-      debug: { value: false },
     },
     inputs: 1,
     outputs: 1,
-    icon: 'nats-icon-white.png',
-    align: 'left',
+    icon: 'font-awesome/fa-download',
+    inputLabels: 'trigger',
+    outputLabels: 'message',
     label: function () {
       const op = this.operation || 'consume';
-      if (op === 'consume') {
-        return this.name || `stream sub (${this.consumerName || 'consumer'})`;
-      }
-      return this.name || `stream ${op}`;
+      const onStream = ['list', 'purge', 'get-message'].includes(op);
+      const target = (onStream ? this.streamName : this.consumerName) || '';
+      return this.name || `stream ${op} ${target}`.trim();
     },
-    paletteLabel: 'nats stream consumer',
+    paletteLabel: 'stream consume',
     oneditprepare: function () {
-      // Collapsible sections
-      $('.nats-section-header').on('click', function () {
-        const $header = $(this);
-        const $content = $header.next('.nats-section-content');
-        const $icon = $header.find('.nats-section-toggle');
-        $content.slideToggle(200);
-        $icon.toggleClass('fa-chevron-down fa-chevron-right');
-        $header.toggleClass('collapsed');
+      // A 1.0.1 node may lack newer properties: show the default, not an empty select.
+      $.each(this._def.defaults, (k, d) => {
+        const $s = $('#node-input-' + k);
+        if ($s.is('select') && $s.val() === null) $s.val(d.value);
       });
+      const tabs = RED.tabs.create({
+        id: 'nats-suite-stream-consumer-tabs',
+        onchange: function (tab) {
+          $('#nats-suite-stream-consumer-tabs-content').children().hide();
+          $('#' + tab.id).show();
+        },
+      });
+      tabs.addTab({ id: 'stream-con-tab-props', label: 'Properties' });
+      tabs.addTab({ id: 'stream-con-tab-adv', label: 'Advanced' });
+      setTimeout(function () {
+        tabs.resize();
+      }, 0);
 
-      // Function to update visibility based on operation and createOnInit
-      function updateConsumerConfigVisibility() {
+      // data-ops: the operations that show the row. data-create: only while
+      // the node creates the consumer.
+      const refresh = function () {
         const op = $('#node-input-operation').val();
-        const createOnInit = $('#node-input-createOnInit').is(':checked');
-
-        if (op === 'consume') {
-          $('#consume-config').slideDown(200);
-          // Show/hide consumer creation config and ack & delivery section based on createOnInit
-          if (createOnInit) {
-            $('#consumer-creation-config').slideDown(200);
-            $('#consumer-settings-section').slideDown(200);
-          } else {
-            $('#consumer-creation-config').slideUp(200);
-            $('#consumer-settings-section').slideUp(200);
-          }
-        } else {
-          $('#consume-config').slideUp(200);
-          $('#consumer-settings-section').slideUp(200);
+        const creating =
+          op === 'consume'
+            ? $('#node-input-createOnInit').is(':checked')
+            : op === 'create';
+        $('.stream-con-row').each(function () {
+          const $row = $(this);
+          let show = String($row.data('ops')).split(' ').includes(op);
+          if (show && $row.data('create')) show = creating;
+          $row.toggle(show);
+        });
+        const policy = $('#node-input-deliverPolicy').val();
+        if (creating) {
+          $('#start-sequence-row').toggle(policy === 'by_start_sequence');
+          $('#start-time-row').toggle(policy === 'by_start_time');
+          const grouped = $('#node-input-priorityPolicy').val() !== 'none';
+          $('#priority-groups-row, #priority-timeout-row').toggle(grouped);
         }
-
-        $('#get-message-config-section').toggle(op === 'get-message');
-
-        // Priority groups only apply to consumer creation; pull overflow
-        // only applies to an actual fetch - both live in one section shown
-        // whenever either path is reachable (consume auto-creates too).
-        $('#priority-overflow-section').toggle(
-          op === 'consume' || op === 'create' || op === 'add'
+        $('.stream-con-none').toggle(
+          !$('#stream-con-tab-adv .form-row:not(.stream-con-none)').filter(
+            (i, e) => e.style.display !== 'none'
+          ).length
         );
-      }
-
-      // Operation handler
-      $('#node-input-operation').on('change', function () {
-        updateConsumerConfigVisibility();
-      });
-
-      // Create on init handler - show/hide consumer-specific configuration
-      $('#node-input-createOnInit').on('change', function () {
-        updateConsumerConfigVisibility();
-      });
-
-      // Deliver policy handler - show start sequence/time fields when needed
-      $('#node-input-deliverPolicy').on('change', function () {
-        const policy = $(this).val();
-        $('#start-sequence-row').toggle(policy === 'by_start_sequence');
-        $('#start-time-row').toggle(policy === 'by_start_time');
-      });
-
-      // Priority policy handler - groups/timeout only matter once a real
-      // policy is selected
-      $('#node-input-priorityPolicy').on('change', function () {
-        $('#priority-fields-row').toggle($(this).val() !== 'none');
-      });
-
-      $('#node-input-operation').trigger('change');
-      $('#node-input-deliverPolicy').trigger('change');
-      $('#node-input-priorityPolicy').trigger('change');
+      };
+      $(
+        '#node-input-operation, #node-input-createOnInit, #node-input-deliverPolicy, #node-input-priorityPolicy'
+      ).on('change', refresh);
+      refresh();
     },
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-stream-consumer">
-  <style>
-    .nats-stream-config {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-    .nats-section {
-      background: var(--red-ui-form-background);
-      border: 1px solid var(--red-ui-form-input-border-color);
-      border-radius: 8px;
-      margin-bottom: 12px;
-      overflow: hidden;
-    }
-    .nats-section-header {
-      background: var(--red-ui-secondary-background);
-      padding: 10px 14px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--red-ui-form-input-border-color);
-      user-select: none;
-    }
-    .nats-section-header.collapsed { border-bottom: none; }
-    .nats-section-title {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 600;
-      font-size: 13px;
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-section-title i {
-      width: 18px;
-      text-align: center;
-      font-size: 14px;
-    }
-    .nats-section-toggle {
-      color: var(--red-ui-secondary-text-color);
-      font-size: 11px;
-    }
-    .nats-section-content { padding: 14px; }
-    .nats-form-row { margin-bottom: 12px; }
-    .nats-form-row:last-child { margin-bottom: 0; }
-    .nats-form-row label {
-      display: block;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--red-ui-form-text-color);
-      margin-bottom: 5px;
-    }
-    .nats-form-row label i {
-      margin-right: 6px;
-      width: 14px;
-      text-align: center;
-    }
-    .nats-form-row input[type="text"],
-    .nats-form-row input[type="number"],
-    .nats-form-row select {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid var(--red-ui-form-input-border-color);
-      border-radius: 6px;
-      font-size: 13px;
-      background: var(--red-ui-form-input-background);
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-form-row input:focus,
-    .nats-form-row select:focus {
-      border-color: var(--red-ui-form-input-focus-color);
-      outline: none;
-    }
-    .nats-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-    .nats-checkbox-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 0;
-    }
-    .nats-checkbox-row input[type="checkbox"] {
-      width: 16px;
-      height: 16px;
-      cursor: pointer;
-    }
-    .nats-checkbox-row label {
-      margin: 0;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--red-ui-form-text-color);
-      cursor: pointer;
-    }
-    .nats-checkbox-row label i {
-      margin-right: 8px;
-    }
-    .nats-checkbox-row label.nats-label-disabled {
-      color: var(--red-ui-form-placeholder-color);
-    }
-  </style>
-
-  <div class="nats-stream-config">
-
-    <!-- Basic Configuration -->
-    <div class="nats-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-cog"></i>
-          <span>Basic Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+<script type="text/html" data-template-name="nats-suite-stream-consumer">
+  <div class="form-row">
+    <ul id="nats-suite-stream-consumer-tabs"></ul>
+  </div>
+  <div id="nats-suite-stream-consumer-tabs-content">
+    <div id="stream-con-tab-props" style="display:none">
+      <div
+        class="form-row stream-con-row"
+        data-ops="consume create info delete list pause resume monitor purge get-message"
+      >
+        <label for="node-input-server"
+          ><i class="fa fa-server"></i> Server</label
+        >
+        <input type="text" id="node-input-server" />
       </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-tag"></i>Name</label>
-          <input type="text" id="node-input-name" placeholder="Optional display name">
-        </div>
-        <div class="nats-form-row">
-          <label><i class="fa fa-server"></i>NATS Server</label>
-          <input type="text" id="node-input-server">
-        </div>
-        <div class="nats-form-row">
-          <label><i class="fa fa-cogs"></i>Operation</label>
-          <select id="node-input-operation">
-            <option value="consume">Consume Messages</option>
-            <option value="create">Create Consumer</option>
-            <option value="info">Consumer Info</option>
-            <option value="delete">Delete Consumer</option>
-            <option value="list">List Consumers</option>
-            <option value="pause">Pause Consumer</option>
-            <option value="resume">Resume Consumer</option>
-            <option value="monitor">Monitor Stats</option>
-            <option value="purge">Purge Stream</option>
-            <option value="get-message">Get Message (direct/by-seq)</option>
-          </select>
-        </div>
+      <div
+        class="form-row stream-con-row"
+        data-ops="consume create info delete list pause resume monitor purge get-message"
+      >
+        <label for="node-input-operation"
+          ><i class="fa fa-cogs"></i> Operation</label
+        >
+        <select id="node-input-operation">
+          <option value="consume">Consume</option>
+          <option value="create">Create consumer</option>
+          <option value="info">Consumer info</option>
+          <option value="delete">Delete consumer</option>
+          <option value="list">List consumers</option>
+          <option value="pause">Pause consumer</option>
+          <option value="resume">Resume consumer</option>
+          <option value="monitor">Monitor stats</option>
+          <option value="purge">Purge stream</option>
+          <option value="get-message">Get message</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-con-row"
+        data-ops="consume create info delete list pause resume monitor purge get-message"
+      >
+        <label for="node-input-streamName"
+          ><i class="fa fa-database"></i> Stream</label
+        >
+        <input
+          type="text"
+          id="node-input-streamName"
+          placeholder="sensor-data"
+        />
+      </div>
+      <div
+        class="form-row stream-con-row"
+        data-ops="consume create info delete pause resume monitor"
+      >
+        <label for="node-input-consumerName"
+          ><i class="fa fa-user"></i> Consumer</label
+        >
+        <input
+          type="text"
+          id="node-input-consumerName"
+          placeholder="processor-1"
+        />
+      </div>
+      <div class="form-row stream-con-row" data-ops="consume">
+        <input
+          type="checkbox"
+          id="node-input-createOnInit"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-createOnInit" style="width: auto"
+          >Create consumer if missing</label
+        >
+      </div>
+      <div class="form-row stream-con-row" data-ops="get-message">
+        <input
+          type="checkbox"
+          id="node-input-useDirectGet"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-useDirectGet" style="width: auto"
+          >Use direct get</label
+        >
+      </div>
+      <div class="form-row stream-con-row" data-ops="consume get-message">
+        <label for="node-input-dataformat"
+          ><i class="fa fa-file-code-o"></i> Output</label
+        >
+        <select id="node-input-dataformat">
+          <option value="auto">Auto (JSON or text)</option>
+          <option value="json">JSON</option>
+          <option value="string">Text</option>
+          <option value="buffer">Buffer</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-con-row"
+        data-ops="consume create info delete list pause resume monitor purge get-message"
+      >
+        <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name" />
       </div>
     </div>
-
-    <!-- Consumer Configuration -->
-    <div class="nats-section" id="consume-config">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-user"></i>
-          <span>Consumer Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+    <div id="stream-con-tab-adv" style="display:none">
+      <div class="form-row stream-con-none">
+        No advanced options for this operation.
       </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-database"></i>Stream Name</label>
-          <input type="text" id="node-input-streamName" placeholder="sensor-data">
-        </div>
-        <div class="nats-form-row">
-          <label><i class="fa fa-user"></i>Consumer Name</label>
-          <input type="text" id="node-input-consumerName" placeholder="processor-1">
-        </div>
-        <div class="nats-checkbox-row" id="create-on-init-row">
-          <input type="checkbox" id="node-input-createOnInit">
-          <label for="node-input-createOnInit"><i class="fa fa-plus-circle"></i>Create Consumer on initialization</label>
-        </div>
-        <div id="consumer-creation-config">
-          <div class="nats-form-row">
-            <label><i class="fa fa-filter"></i>Filter Subject</label>
-            <input type="text" id="node-input-filterSubject" placeholder="sensor.temperature (optional)">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-truck"></i>Deliver Policy</label>
-            <select id="node-input-deliverPolicy">
-              <option value="new">New Only</option>
-              <option value="all">All</option>
-              <option value="last">Last</option>
-              <option value="by_start_sequence">By Sequence</option>
-              <option value="by_start_time">By Time</option>
-            </select>
-          </div>
-          <div class="nats-form-row" id="start-sequence-row" style="display: none;">
-            <label><i class="fa fa-hashtag"></i>Start Sequence</label>
-            <input type="number" id="node-input-startSequence" placeholder="1" min="1">
-          </div>
-          <div class="nats-form-row" id="start-time-row" style="display: none;">
-            <label><i class="fa fa-clock-o"></i>Start Time</label>
-            <input type="text" id="node-input-startTime" placeholder="ISO 8601, e.g. 2026-01-01T00:00:00Z">
-          </div>
-        </div>
+      <div class="form-row stream-con-row" data-ops="consume create">
+        <label for="node-input-ackPolicy">Ack policy</label>
+        <select id="node-input-ackPolicy">
+          <option value="explicit">Explicit</option>
+          <option value="all">All</option>
+          <option value="none">None</option>
+        </select>
       </div>
-    </div>
-
-    <!-- Get Message Configuration -->
-    <div class="nats-section" id="get-message-config-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-search"></i>
-          <span>Get Message Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+      <div class="form-row stream-con-row" data-ops="consume">
+        <label for="node-input-batchSize">Batch size</label>
+        <input
+          type="number"
+          id="node-input-batchSize"
+          style="width: 110px"
+          placeholder="1"
+          min="1"
+        />
       </div>
-      <div class="nats-section-content">
-        <div class="nats-checkbox-row">
-          <input type="checkbox" id="node-input-useDirectGet">
-          <label for="node-input-useDirectGet"><i class="fa fa-bolt"></i>Use Direct Get (faster; requires the stream's Allow Direct flag)</label>
-        </div>
-        <div class="form-tips">
-          Set <code>msg.stream</code> (or configure Stream Name in Consumer Configuration above) and exactly one of <code>msg.seq</code> (number) or <code>msg.lastBySubject</code> (string) per request - all message-driven, not configured here. <code>msg.useDirectGet</code> overrides this checkbox per-message.
-        </div>
+      <div class="form-row stream-con-row" data-ops="consume">
+        <label for="node-input-maxWait">Max wait</label>
+        <input
+          type="number"
+          id="node-input-maxWait"
+          style="width: 110px"
+          placeholder="1000"
+          min="1000"
+        />
+        ms
       </div>
-    </div>
-
-    <!-- Priority Groups & Pull Overflow -->
-    <div class="nats-section" id="priority-overflow-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-sort-amount-desc"></i>
-          <span>Priority Groups & Pull Overflow</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+      <div class="form-row stream-con-row" data-ops="consume">
+        <label for="node-input-pullGroup">Pull group</label>
+        <input type="text" id="node-input-pullGroup" placeholder="group-a" />
       </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-sitemap"></i>Priority Policy (consumer create)</label>
-          <select id="node-input-priorityPolicy">
-            <option value="none">None</option>
-            <option value="overflow">Overflow</option>
-            <option value="pinned_client">Pinned Client</option>
-            <option value="prioritized">Prioritized</option>
-          </select>
-        </div>
-        <div id="priority-fields-row">
-          <div class="nats-form-row">
-            <label><i class="fa fa-object-group"></i>Priority Groups (comma-separated)</label>
-            <input type="text" id="node-input-priorityGroups" placeholder="group-a, group-b">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-clock-o"></i>Priority Timeout</label>
-            <input type="text" id="node-input-priorityTimeout" placeholder="30s (optional)">
-          </div>
-        </div>
-        <div class="nats-checkbox-row">
-          <input type="checkbox" id="node-input-pedantic">
-          <label for="node-input-pedantic"><i class="fa fa-exclamation-triangle"></i>Pedantic (consumer create)</label>
-        </div>
-        <div class="form-tips" style="margin-bottom: 12px;">
-          Pedantic asks the server to strictly check that the consumer config
-          aligns with the stream's own settings at creation time, rejecting
-          with a real error instead of silently accepting a mismatch.
-        </div>
-        <div class="nats-grid">
-          <div class="nats-form-row">
-            <label><i class="fa fa-object-group"></i>Pull Group (fetch)</label>
-            <input type="text" id="node-input-pullGroup" placeholder="group-a (optional)">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-sort-numeric-asc"></i>Pull Priority</label>
-            <input type="number" id="node-input-pullPriority" min="0">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-hourglass-2"></i>Min Pending</label>
-            <input type="number" id="node-input-pullMinPending" min="0">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-hourglass-2"></i>Min Ack Pending</label>
-            <input type="number" id="node-input-pullMinAckPending" min="0">
-          </div>
-        </div>
-        <div class="form-tips">
-          Pull Group/Priority/Min Pending/Min Ack Pending only take effect
-          against a consumer created with a matching Priority Policy. These
-          are config-level defaults for each fetch; a message-level
-          <code>msg.options</code> (<code>group</code>/<code>priority</code>/
-          <code>min_pending</code>/<code>min_ack_pending</code>) always
-          overrides them.
-        </div>
+      <div class="form-row stream-con-row" data-ops="consume">
+        <label for="node-input-pullPriority">Pull priority</label>
+        <input
+          type="number"
+          id="node-input-pullPriority"
+          style="width: 110px"
+          min="0"
+        />
       </div>
-    </div>
-
-    <!-- Consumer Settings -->
-    <div class="nats-section" id="consumer-settings-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-sliders"></i>
-          <span>Acknowledgment & Delivery</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+      <div class="form-row stream-con-row" data-ops="consume">
+        <label for="node-input-pullMinPending">Min pending</label>
+        <input
+          type="number"
+          id="node-input-pullMinPending"
+          style="width: 110px"
+          min="0"
+        />
       </div>
-      <div class="nats-section-content">
-        <div class="nats-grid">
-          <div class="nats-form-row">
-            <label><i class="fa fa-check"></i>Ack Policy</label>
-            <select id="node-input-ackPolicy">
-              <option value="explicit">Explicit (manual ack)</option>
-              <option value="all">All (ack on receipt)</option>
-              <option value="none">None (no ack)</option>
-            </select>
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-clock-o"></i>Ack Wait</label>
-            <input type="text" id="node-input-ackWait" placeholder="30s">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-refresh"></i>Max Deliveries</label>
-            <input type="number" id="node-input-maxDeliver" placeholder="5" min="1">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-hourglass"></i>Max Ack Pending</label>
-            <input type="number" id="node-input-maxAckPending" placeholder="1000" min="1">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-list-ol"></i>Batch Size</label>
-            <input type="number" id="node-input-batchSize" placeholder="1" min="1">
-          </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-hourglass-half"></i>Max Wait (ms)</label>
-            <input type="number" id="node-input-maxWait" placeholder="1000" min="1000">
-          </div>
-        </div>
+      <div class="form-row stream-con-row" data-ops="consume">
+        <label for="node-input-pullMinAckPending">Min unacked</label>
+        <input
+          type="number"
+          id="node-input-pullMinAckPending"
+          style="width: 110px"
+          min="0"
+        />
       </div>
-    </div>
-
-    <!-- Output Configuration -->
-    <div class="nats-section" id="output-config-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-sign-out"></i>
-          <span>Output Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
+      <div
+        class="form-row stream-con-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-filterSubject">Filter subject</label>
+        <input
+          type="text"
+          id="node-input-filterSubject"
+          placeholder="sensor.temperature"
+        />
       </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-file-code-o"></i>Parse As</label>
-          <select id="node-input-dataformat">
-            <option value="auto">Auto-Detect (JSON or String)</option>
-            <option value="json">JSON (force parsing)</option>
-            <option value="string">String (no parsing)</option>
-            <option value="buffer">Buffer (binary)</option>
-          </select>
-          <div class="form-tips">
-            Auto: Try JSON first, fallback to string | Buffer: For binary data
-          </div>
-        </div>
-        <div class="nats-checkbox-row">
-          <input type="checkbox" id="node-input-debug">
-          <label for="node-input-debug"><i class="fa fa-bug"></i>Enable Debug Logging</label>
-        </div>
+      <div
+        class="form-row stream-con-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-deliverPolicy">Deliver</label>
+        <select id="node-input-deliverPolicy">
+          <option value="new">New only</option>
+          <option value="all">All</option>
+          <option value="last">Last</option>
+          <option value="by_start_sequence">From sequence</option>
+          <option value="by_start_time">From time</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-con-row"
+        id="start-sequence-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-startSequence">Start seq</label>
+        <input
+          type="number"
+          id="node-input-startSequence"
+          style="width: 110px"
+          placeholder="1"
+          min="1"
+        />
+      </div>
+      <div
+        class="form-row stream-con-row"
+        id="start-time-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-startTime">Start time</label>
+        <input
+          type="text"
+          id="node-input-startTime"
+          placeholder="2026-01-01T00:00:00Z"
+        />
+      </div>
+      <div
+        class="form-row stream-con-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-ackWait">Ack wait</label>
+        <input type="text" id="node-input-ackWait" placeholder="30s" />
+      </div>
+      <div
+        class="form-row stream-con-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-maxDeliver">Max deliver</label>
+        <input
+          type="number"
+          id="node-input-maxDeliver"
+          style="width: 110px"
+          placeholder="5"
+          min="1"
+        />
+      </div>
+      <div
+        class="form-row stream-con-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-maxAckPending">Max unacked</label>
+        <input
+          type="number"
+          id="node-input-maxAckPending"
+          style="width: 110px"
+          placeholder="1000"
+          min="1"
+        />
+      </div>
+      <div
+        class="form-row stream-con-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-priorityPolicy">Priority</label>
+        <select id="node-input-priorityPolicy">
+          <option value="none">None</option>
+          <option value="overflow">Overflow</option>
+          <option value="pinned_client">Pinned client</option>
+          <option value="prioritized">Prioritized</option>
+        </select>
+      </div>
+      <div
+        class="form-row stream-con-row"
+        id="priority-groups-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-priorityGroups">Groups</label>
+        <input
+          type="text"
+          id="node-input-priorityGroups"
+          placeholder="group-a, group-b"
+        />
+      </div>
+      <div
+        class="form-row stream-con-row"
+        id="priority-timeout-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <label for="node-input-priorityTimeout">Timeout</label>
+        <input type="text" id="node-input-priorityTimeout" placeholder="30s" />
+      </div>
+      <div
+        class="form-row stream-con-row"
+        data-create="1"
+        data-ops="consume create"
+      >
+        <input
+          type="checkbox"
+          id="node-input-pedantic"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-pedantic" style="width: auto"
+          >Strict config check</label
+        >
       </div>
     </div>
-
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="nats-suite-stream-consumer">
-  Consumes messages from NATS JetStream with acknowledgment control.
+Pulls messages from a JetStream consumer, with acknowledgment control, and manages consumers.
 
-  ### Inputs
+### Inputs
 
-  : config (object, optional) : Native `ConsumerConfig` for create/add operations
-  : options (object, optional) : Native create, stream info/purge, or fetch options for the selected operation
-  : until (string, optional) : ISO date/time for the server-side pause operation; omit to pause indefinitely
-  : seq (number, optional) : Get Message operation - retrieve by stream sequence (exactly one of `seq`/`lastBySubject` required)
-  : lastBySubject (string, optional) : Get Message operation - retrieve the last message stored for this subject
-  : useDirectGet (boolean, optional) : Get Message operation - overrides the "Use Direct Get" checkbox per-message
-  : priorityGroups (string, optional) : Create/Add operation - comma-separated priority group names, overrides the configured field
-  : priorityPolicy (string, optional) : Create/Add operation - `overflow`/`pinned_client`/`prioritized`, overrides the configured field
-  : priorityTimeout (string, optional) : Create/Add operation - duration string (e.g. `30s`), overrides the configured field
-  : pedantic (boolean, optional) : Create/Add operation - overrides the configured "Pedantic" checkbox; `msg.options.pedantic` wins over this if set
+: payload (any, optional) : any message triggers a pull in Consume mode
+: operation (string, optional) : overrides the Operation field
+: stream (string, optional) : overrides the Stream field
+: consumer (string, optional) : overrides the Consumer field
+: config (object, optional) : native `ConsumerConfig` for create
+: options (object, optional) : native create, stream info/purge or fetch options
+: batchSize (number, optional) : messages per pull, at most 10000
+: until (string, optional) : ISO date and time for pause; empty pauses without end
+: seq (number, optional) : Get message - the stream sequence
+: lastBySubject (string, optional) : Get message - the last message of this subject (use one of `seq` or `lastBySubject`)
+: useDirectGet (boolean, optional) : Get message - overrides "Use direct get"
+: priorityGroups, priorityPolicy, priorityTimeout (string, optional) : create - override the Priority fields
+: pedantic (boolean, optional) : create - overrides "Strict config check"; `msg.options.pedantic` wins
 
-  ### Outputs
+### Outputs
 
-  : payload (any) : Message payload
-  : sequence (number) : Message sequence number
-  : ack (function) : Acknowledge message
-  : nak (function) : Negative acknowledge (retry)
-  : term (function) : Terminate (no retry)
-  : inProgress (function) : Extend the Ack Wait of the message
-  : redelivered (boolean) : `true` if the server delivered this message before
-  : redelivery_count (number) : How many times the server delivered it before (`0` on the first delivery)
+: payload (any) : the message data, as set by Output
+: sequence (number) : the stream sequence
+: ack (function) : acknowledges the message
+: nak (function) : asks for a retry
+: term (function) : stops the retries
+: inProgress (function) : extends the Ack wait
+: redelivered (boolean) : `true` when the server delivered the message before
+: redelivery_count (number) : earlier deliveries (`0` on the first)
 
-  ### Get Message
+The other operations send the result in `msg.payload`.
 
-  Retrieves a single stored message without a consumer, by stream sequence or
-  by the last message on a subject. Set `msg.stream` (or the Stream Name field
-  while in Consume mode), and exactly one of `msg.seq` or `msg.lastBySubject`.
+### Details
 
-  `jsm.streams.getMessage()` (the default) always works. Checking "Use Direct
-  Get" switches to the faster `jsm.direct.getMessage()`, which requires the
-  target stream to have been created with `allow_direct: true` (the "Allow
-  Direct" checkbox on `nats-suite-stream-publisher`) - the server rejects the
-  request with a real error otherwise, it does not silently fall back.
+**Consume.** A message to the node pulls up to Batch size messages, and waits at most Max wait (at least 1000 ms). The `msg.options.max_messages` value is at most 10000, `msg.options.expires` at most 60000 ms. **Create consumer if missing** creates a durable consumer at start with the settings on the Advanced tab; with it off, the consumer must exist.
 
-  No matching message errors rather than returning an empty payload.
+**Acknowledgment.** The Ack policy is the delivery guarantee.
 
-  ### Priority Groups & Pull Overflow
+- **Explicit:** the flow settles each message. Call `msg.ack()`, `msg.nak(delay)` or `msg.term()` once; call `msg.inProgress()` as often as needed.
+- **All:** the node acks each message on arrival. A failed flow loses the message.
+- **None:** no ack.
 
-  Priority Policy/Groups/Timeout and Pedantic apply at consumer creation
-  (`priority_groups`/`priority_policy`/`priority_timeout` on `ConsumerConfig`,
-  `pedantic` as a separate create-time option, not a config field). Pull
-  Group/Priority/Min Pending/Min Ack Pending are per-fetch defaults for a
-  consumer already created with a matching priority policy - a
-  `msg.options` override always wins over these configured defaults.
+```
+// In a function node: call exactly one of these.
+msg.ack();   // success
+msg.nak();   // retry later
+msg.term();  // never retry
+```
 
-  A message value is capped: `msg.batchSize` and `msg.options.max_messages` at 10000, `msg.options.expires` at 60000 ms.
+A second `ack`, `nak` or `term` on the same message throws `ALREADY_SETTLED`. A call after the node closed (for example after a deploy) throws `CONSUMER_CLOSED`. A Catch node gets both errors. The Ack policy must match the existing consumer, or the node stops with `ACK_POLICY_MISMATCH`. Do not replace a durable consumer while a node uses it: redeploy after a change.
 
-  ### Acknowledgment
+Delivery is at least once, so a duplicate is possible: make the flow safe to repeat. If nothing settles a message within the Ack wait, the server delivers it again, until Max deliver is reached. A redelivered message arrives with a later pull: send another message to pull.
 
-  The Ack Policy sets the mode. The mode is the delivery guarantee.
+**Priority.** Priority, Groups and Timeout set `priority_policy`, `priority_groups` and `priority_timeout` when the consumer is created. "Strict config check" asks the server to reject a consumer config that conflicts with the stream, instead of accepting it. Pull group, Pull priority, Min pending and Min unacked are defaults for each pull, for a consumer made with a matching Priority; a `msg.options` value wins.
 
-  - **Explicit:** the flow settles each message. Call `msg.ack()`, `msg.nak(delay)`, or `msg.term()` once. Call `msg.inProgress()` as often as needed.
-  - **All:** the node acks each message when it arrives. A failed flow loses the message.
-  - **None:** no ack.
+**Get message** reads one stored message by sequence or by the last message of a subject, without a consumer. "Use direct get" is faster and needs "Allow direct get" on the stream; the server rejects the request otherwise, with no fallback. A missing message is an error.
 
-  ```
-  // In a function node: call exactly one of these.
-  msg.ack();   // Success
-  msg.nak();   // Retry later
-  msg.term();  // Don't retry
-  ```
+**Status.** "connected" (green), "running" (green, no messages for now), "connecting" (yellow ring), "disconnected" (red ring), "paused" (yellow ring), "error: ..." (red ring).
 
-  A second `ack`, `nak`, or `term` on the same message throws the error `ALREADY_SETTLED`. A call after the node closed (for example after a deploy) throws `CONSUMER_CLOSED`. A Catch node receives both errors when a function node makes the call.
-
-  The Ack Policy of an existing consumer must match this node. If it does not match, the node stops with the error `ACK_POLICY_MISMATCH`.
-
-  Do not replace a durable consumer while a node uses it. Redeploy after a change.
-
-  Delivery is at-least-once. A duplicate is possible. Make the flow safe to repeat.
-
-  If nothing settles a message before the Ack Wait, the server makes it available again. The server stops after Max Deliver deliveries. The node has no timer. A redelivered message arrives only with a later pull. Send another message to this node to pull.
-
-  Max Wait is the fetch `expires` value. The minimum is 1000 ms.
+See [JetStream consumers](https://docs.nats.io/nats-concepts/jetstream/consumers).
 </script>

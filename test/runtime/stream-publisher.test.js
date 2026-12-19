@@ -140,10 +140,10 @@ describe('stream-publisher', () => {
     wires: [[`n-${to}`]],
   });
   const green = nid => red.waitForStatus(`n-${nid}`, s => s.fill === 'green');
-  const created = (nid, name) =>
+  const created = nid =>
     red.waitForStatus(
       `n-${nid}`,
-      s => s.fill === 'green' && s.text === `stream ${name} created`
+      s => s.fill === 'green' && s.text === 'stream created'
     );
 
   // Inject and return the first msg on a debug node matching the predicate.
@@ -503,11 +503,11 @@ return msg;`,
     const after = red.lines.length;
     await Promise.all([
       ...['pub', 'nodef', 'baddef', 'trace', 'ops', 'exp'].map(green),
-      created('pub', S('PUB')),
-      created('cfgsched', S('CS')),
+      created('pub'),
+      created('cfgsched'),
       green('cfgat'),
-      created('trace', S('TR')),
-      created('asyncp', S('ASYNC')),
+      created('trace'),
+      created('asyncp'),
       green('pre'),
       red.deploy(flow),
     ]);
@@ -1020,11 +1020,13 @@ describe('stream-publisher lifecycle', () => {
       storage: 'memory',
       operation: 'publish',
       scheduleType: 'none',
-      debug: true,
       wires: [['dbg']],
     };
+    // the debug logs come from the server config now
     const both = extra => [
-      ...flow(nats.url, { debug: true, ...extra }),
+      ...flow(nats.url, extra).map(n =>
+        n.id === 'srv' ? { ...n, debug: true } : n
+      ),
       sibling,
     ];
     await Promise.all([

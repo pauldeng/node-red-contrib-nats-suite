@@ -39,9 +39,13 @@ const scan = page =>
       }))
   );
 
+const EXPECTED_RED = { 'nats-suite-subscribe': ['node-input-datapointid'] };
+
 // Run fn once for each tab of the open dialog (once when it has no tabs).
 async function eachTab(page, fn) {
-  const tabs = page.locator('.red-ui-tray-content ul.red-ui-tabs > li > a');
+  const tabs = page.locator(
+    '.red-ui-tray-content form .red-ui-tabs li:visible > a'
+  );
   const count = await tabs.count();
   for (let i = 0; i < Math.max(count, 1); i++) {
     if (count) await tabs.nth(i).click();
@@ -116,9 +120,14 @@ for (const d of dialogs)
     await page.setViewportSize(E.SIZES[1]);
     await d.open(page, nr);
     await eachTab(page, async (label, tab, count) => {
+      // A required field with no sensible default is red on a new node, as in
+      // core nodes (the mqtt in topic). Those are listed here, nothing else.
       const errs = await page
         .locator('.red-ui-tray-content .input-error:visible')
-        .count();
+        .evaluateAll(
+          (els, ok) => els.filter(e => !ok.includes(e.id)).length,
+          EXPECTED_RED[d.name] || []
+        );
       if (errs)
         add(
           `[${label}] .input-error on open: ${errs} field(s) (new node, registered defaults)`
