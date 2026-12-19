@@ -1,7 +1,7 @@
 {
   "name": "@pauldeng/node-red-contrib-nats-suite",
   "version": "1.0.1",
-  "description": "A comprehensive Node-RED module for NATS (Core, JetStream, KV, Object Store, Service API) – generic NATS integration for Node-RED.",
+  "description": "A comprehensive Node-RED module for NATS (Core, JetStream, KV, Object Store, Service API) \u2013 generic NATS integration for Node-RED.",
   "keywords": [
     "node-red",
     "nats",
@@ -43,6 +43,8 @@
     "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
     "test:runtime": "node --test --test-concurrency=1 \"test/runtime/**/*.test.js\"",
     "coverage": "c8 --reporter=text-summary --reporter=text --include=\"nodes/**\" --include=\"lib/**\" npm run test:runtime",
+    "test:ui": "playwright test",
+    "test:ui:smoke": "playwright test smoke",
     "dev": "node scripts/dev.js",
     "test:watch": "node --test --watch --test-concurrency=1 \"test/**/*.test.js\"",
     "lint": "eslint .",
@@ -85,6 +87,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.1",
     "c8": "12.0.0",
     "eslint": "^10.8.1",
     "eslint-config-prettier": "^10.1.8",
