@@ -10,7 +10,12 @@
 //                                                   -> 'auth and TLS matrix' (certificates made at run time)
 //   connect timeout is passed through (blackhole socket turns red within the limit);
 //   a dead port turns red; close of both is bounded -> 'auth and TLS matrix' (final deploy([]) is timed)
-//   credentials never appear in logs or statuses    -> 'auth and TLS matrix' (BUG(T5): URL credentials are logged)
+//   credentials never appear in logs or statuses    -> 'auth and TLS matrix'
+//   a URL with user info (user:pass@, token@, one entry of a list) is rejected: red status, an error
+//   without the URL, no dial, no secret in logs, status, Catch or after a second deploy; label() and the
+//   editor validator handle it (T8)                 -> 'a server URL with user info ...' and 'editor: ...'
+//   a failed connect names its reason in a warn log without debug, once per distinct reason (T8)
+//                                                   -> 'auth and TLS matrix' (quiet, dead)
 //   getTraceOptions: no test of its own. Its guards (blank or padded destination) change nothing a
 //   broker can see (probed: delivery and the trace header are the same with and without them), and
 //   the trace event itself is covered by publish.test.js and stream-publisher.test.js. D29 candidate.
@@ -178,7 +183,53 @@ const SECRETS = {
   pass: `pw-${uid()}`,
   token: `tok-${uid()}`,
   urlpass: `urlpw-${uid()}`,
+  urltoken: `urltok-${uid()}`,
 };
+
+// The editor label and validator, run without a browser: the HTML script is evaluated with a stub RED.
+function editorDefinition() {
+  const html = fs.readFileSync(
+    path.join(packageDir, 'nodes/nats-suite-server.html'),
+    'utf8'
+  );
+  const script = html.match(
+    /<script type="text\/javascript">([\s\S]*?)<\/script>/
+  )[1];
+  let def;
+  new Function('RED', '$', script)(
+    { nodes: { registerType: (n, d) => (def = d) } },
+    {}
+  );
+  return def;
+}
+
+test('editor: label() hides user info even for an invalid imported node; the validator rejects it per entry', () => {
+  const def = editorDefinition();
+  const label = server => def.label.call({ server });
+  const valid = v => def.defaults.server.validate.call({}, v);
+  assert.equal(label('nats://alice:s3cret@h:4222'), 'nats://h:4222');
+  assert.equal(label('nats://tok@h:4222'), 'nats://h:4222');
+  assert.equal(
+    label('nats://a:b@h1:4222, tok@h2:4222'),
+    'nats://h1:4222,h2:4222'
+  );
+  assert.equal(label('nats:///tok@h:4222'), 'nats://h:4222');
+  assert.equal(label(''), 'NATS Server');
+  assert.deepEqual(
+    [
+      'nats://h:4222',
+      'nats://h1:4222,nats://h2:4222',
+      '',
+      'nats://a:b@h:4222',
+      'nats://tok@h:4222',
+      'nats://h1:4222, nats://tok@h2:4222',
+      'tok@h:4222',
+      '//a:b@h:4222',
+      'nats:///tok@h:4222',
+    ].map(valid),
+    [true, true, true, false, false, false, false, false, false]
+  );
+});
 
 describe('nats-suite-server', () => {
   let nats, shared, red, tmp, tlsOk, tlsNoIp, authUsers, authToken;
@@ -404,14 +455,14 @@ describe('nats-suite-server', () => {
           'red',
           /tls|secure|authorization|closed|ECONNRESET/i,
         ],
-        // BUG(T5): a failed connect has no reason unless debug is on (nothing reaches the log or the status).
+        // No debug: the reason still reaches the log as a warning (T8).
         [
           'quiet',
           loopback(authUsers.port),
           { debug: false },
           null,
           'red',
-          null,
+          /authorization|auth/i,
         ],
         [
           'dead',
@@ -430,14 +481,6 @@ describe('nats-suite-server', () => {
           /timeout|timed out/i,
         ],
         ['holeLong', loopback(holes.long.port), {}, null, 'dial'],
-        // BUG(T5): a password inside the URL reaches the debug log (see the leak test).
-        [
-          'urlCred',
-          `nats://alice:${SECRETS.urlpass}@127.0.0.1:${authUsers.port}`,
-          { debug: true },
-          null,
-          'dial',
-        ],
       ];
       const flow = [tab];
       const waits = [];
@@ -480,7 +523,7 @@ describe('nats-suite-server', () => {
           if (reason) {
             const logged = await red.waitForLog(
               new RegExp(
-                `\\[nats-suite-server:c-s-${id}\\].*Connection failed with error: .*`
+                `\\[nats-suite-server:c-s-${id}\\].*Connection failed(?: with error)?: .*`
               ),
               { ms: 5000 }
             );
@@ -489,30 +532,23 @@ describe('nats-suite-server', () => {
           }
         }
       }
-      // BUG(T5): without debug the failure leaves no trace in the log.
-      assert.ok(
-        !red.lines.some(
-          l =>
-            l.includes('nats-suite-server:c-s-quiet') &&
-            /error|violation/i.test(l)
-        ),
-        'pins the silent failure'
+      // The dead port retries many times with the same reason: one warning, not one per retry.
+      assert.equal(
+        red.lines.filter(l =>
+          /c-s-dead\].*\[NATS\] Connection failed: /.test(l)
+        ).length,
+        1,
+        'one warning per distinct reason'
       );
       // Credentials never appear in logs or statuses.
       const lines = red.lines.join('\n');
       for (const [k, v] of Object.entries({ ...SECRETS, nkeySeed })) {
-        if (k === 'urlpass') continue;
         assert.ok(!lines.includes(v), `${k} must not appear in the log`);
         assert.ok(
           !JSON.stringify(seen).includes(v),
           `${k} must not appear in a status`
         );
       }
-      // BUG(T5): credentials embedded in the server URL are logged in debug mode (T8).
-      assert.ok(
-        lines.includes(SECRETS.urlpass),
-        'pins the URL credential leak'
-      );
       // The long blackhole dial is still pending: the socket was accepted and the status is connecting.
       await until(
         async () => holes.long.sockets.size > 0,
@@ -527,6 +563,93 @@ describe('nats-suite-server', () => {
       const t0 = Date.now();
       await red.deploy([]);
       assert.ok(Date.now() - t0 < BOUND_MS, 'close must be bounded');
+    });
+  });
+
+  describe('url user info (T8)', () => {
+    test('a server URL with user info is rejected at runtime: red, no dial, no secret anywhere, also after a second deploy', async () => {
+      const tokenUrl = `nats://${SECRETS.urltoken}@127.0.0.1:${authToken.port}`;
+      const userUrl = `nats://alice:${SECRETS.urlpass}@127.0.0.1:${authUsers.port}`;
+      const urls = {
+        token: tokenUrl,
+        user: userUrl,
+        slashes: `nats:///${SECRETS.urltoken}@127.0.0.1:${authToken.port}`,
+        schemeless: `alice:${SECRETS.urlpass}@127.0.0.1:${authUsers.port}`,
+        // one bad entry in a list rejects the node
+        mixed: `${loopback(nats.port)}, ${tokenUrl}`,
+      };
+      const flow = [
+        tab,
+        {
+          id: 'i-get',
+          type: 'inject',
+          z: 'tab',
+          props: [{ p: 'payload' }],
+          payload: '',
+          payloadType: 'str',
+          wires: [['u-token']],
+        },
+        {
+          id: 'n-catch',
+          type: 'catch',
+          z: 'tab',
+          scope: null,
+          wires: [['dbg']],
+        },
+        {
+          id: 'dbg',
+          type: 'debug',
+          z: 'tab',
+          active: true,
+          complete: 'true',
+          wires: [],
+        },
+      ];
+      for (const [id, url] of Object.entries(urls))
+        flow.push(
+          cfg(`s-${id}`, url, { debug: true }),
+          pool(`u-${id}`, `s-${id}`)
+        );
+      // pool() has no output wire; this one reaches the debug node.
+      flow.find(n => n.id === 'u-token').wires = [['dbg']];
+      const seen = {};
+      for (const id of Object.keys(urls)) seen[id] = watch(`s-${id}`);
+      const deployTwice = async () => {
+        await Promise.all([
+          red.waitForStatus(
+            's-token',
+            s => s.fill === 'red' && s.text === 'URL has credentials'
+          ),
+          red.deploy(flow),
+        ]);
+      };
+      await deployTwice();
+      const [caught] = await Promise.all([
+        red.waitForDebug(d => d.msg?.error?.code === 'NOT_CONNECTED'),
+        red.inject('i-get'),
+      ]);
+      await deployTwice();
+      await red.waitForLog(/c-s-mixed\].*The server URL has user info/, {
+        ms: 5000,
+      });
+      for (const id of Object.keys(urls)) {
+        assert.ok(
+          !seen[id].some(s => s.fill === 'green'),
+          `${id} must never connect`
+        );
+        assert.ok(
+          seen[id].some(s => s.text === 'URL has credentials'),
+          `${id} is red with a short reason`
+        );
+      }
+      // The /flows export still holds the URL as imported (Node-RED stores it before the node starts);
+      // the log, every status and the Catch message must not.
+      const outside = red.lines.join('\n') + JSON.stringify([seen, caught.msg]);
+      for (const secret of [SECRETS.urlpass, SECRETS.urltoken])
+        assert.ok(
+          !outside.includes(secret),
+          'no secret in a log, status or msg'
+        );
     });
   });
 

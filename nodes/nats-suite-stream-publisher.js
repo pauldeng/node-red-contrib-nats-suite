@@ -1,6 +1,6 @@
 'use strict';
 
-const { headers: natsHeaders } = require('@nats-io/nats-core');
+const { headers: natsHeaders, Match } = require('@nats-io/nats-core');
 const {
   JetStreamApiCodes,
   JetStreamApiError,
@@ -8,6 +8,7 @@ const {
   jetstreamManager,
 } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
+const { toNats } = require('../lib/headers');
 const { checkSubject } = require('../lib/subject');
 const { attachStatus } = require('../lib/status');
 const { toPayload } = require('../lib/payload');
@@ -86,13 +87,13 @@ module.exports = function (RED) {
     // instance, or undefined if there's nothing to convert. Shared by the
     // regular publish path and batch-publish so a future header-handling
     // change (e.g. multi-value headers) only needs to land in one place.
-    const buildNatsHeaders = headersObj => {
-      if (!headersObj || typeof headersObj !== 'object') return undefined;
-      const h = natsHeaders();
-      Object.keys(headersObj).forEach(key => {
-        h.append(key, String(headersObj[key]));
-      });
-      return h;
+    // Nats-Stream-Source is the server's own mark on a sourced message; a
+    // publish that carries one is rejected (error 10227, nats-server 2.15), so
+    // a message forwarded from a sourced stream must not send it back.
+    const buildNatsHeaders = obj => {
+      const h = toNats(obj);
+      h?.delete('Nats-Stream-Source', Match.IgnoreCase);
+      return h?.size() > 0 ? h : undefined;
     };
 
     // Helper: Build a ScheduleOptions fallback from the node's Schedule

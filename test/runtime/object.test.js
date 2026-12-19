@@ -430,7 +430,7 @@ describe('object-get and object-put', () => {
       inject('w-meta', 'wput', [
         ['payload', 'h', 'str'],
         ['objectName', 'withheaders', 'str'],
-        ['metadata', '{"m":"1"}', 'json'],
+        ['metadata', '{"m":"1","multi":["a","b"]}', 'json'],
       ]),
       inject('w-del', 'wput', [
         ['operation', 'delete', 'str'],
@@ -861,18 +861,17 @@ describe('object-get and object-put', () => {
     assert.deepEqual(events('nodel'), ['fresh:false', 'sentinel:false']);
   });
 
-  test('watch: an object with headers stops the watcher (BUG(T5))', async () => {
-    // BUG(T5): a watch event carries headers as a plain object, and headersToObject calls
-    // hdrs.keys(): the consumer loop throws, the watcher ends, and the node turns red.
-    // Expected after the fix: a WATCH event with metadata {m: '1'} and a still green node.
-    const dead = red.waitForStatus(
-      'n-w-all',
-      s => s.fill === 'red' && s.text === 'watch error'
-    );
-    const logged = red.waitForLog(/Watch error: hdrs\.keys is not a function/, {
-      after: red.lines.length,
-    });
-    await Promise.all([red.inject('i-w-meta'), dead, logged]);
+  test('watch: an object with headers is a normal WATCH event and the watcher keeps running (T8 fix of BUG(T5))', async () => {
+    // A watch event carries headers as a plain object; lib/headers.js reads both shapes.
+    const [event] = await Promise.all([
+      red.waitForDebug(
+        d => d.msg?._watchEvent && d.msg.objectName === 'withheaders'
+      ),
+      red.inject('i-w-meta'),
+    ]);
+    assert.deepEqual(event.msg.metadata, { m: '1', multi: ['a', 'b'] });
+    const dead = red.waitForStatus('n-w-all', s => s.fill === 'red', 1000); // allow-timer: bounded negative window
+    await assert.rejects(dead, /timed out waiting for status/);
   });
 
   // ---- lifecycle: each case deploys its own flow ----

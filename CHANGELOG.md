@@ -11,6 +11,17 @@ The package no longer starts a NATS server inside Node-RED. Run `nats-server` yo
 
 After the upgrade, a flow that contains the node shows it as an unknown type. Delete the node. Point the `nats-suite-server` config node at your own server.
 
+#### Security: credentials, headers, limits
+
+- **A server URL with user info is rejected.** A NATS server URL never needs an `@`, so any `@` counts. `nats://user:pass@host` and `nats://token@host` (in any entry of a comma-separated list) now turn the `nats-suite-server` node red with `URL has credentials` and it does not connect. The editor marks the field invalid. The URL is part of the exported flow and of the node label, so a credential there leaks. Move it to the Authentication fields (they are stored as Node-RED credentials). **Rotate any credential that was in a URL you exported or shared.**
+  - Node-RED saves an imported flow before the node starts, so the imported URL stays in the saved flow until you edit it. The node label now hides user info.
+  - `server-pool` `set-servers`: one entry with user info rejects the whole list (`msg.error.code` `URL_HAS_CREDENTIALS`) and the current pool is kept.
+- **NKey seed:** one input, shown for both `JWT + NKey` and `NKey Only`.
+- **A failed connect says why.** The reason is written once as a warning (no need for debug logging).
+- **Headers:** names such as `__proto__` and `constructor` are plain header names on every path (subscribe, stream-consumer, publish, stream-publisher, object store). An array value in `msg.headers` is sent as several values; several received values arrive as an array (object-get/put previously kept only the last). `stream-publisher` drops `Nats-Stream-Source` so a message forwarded from a sourced stream is accepted by nats-server 2.15 and later. An object-store watch event with headers no longer stops the watcher.
+- **`msg` overrides are capped:** `msg.requestManyMaxWait` and `msg.requestManyStall` 60000 ms, `msg.requestManyMaxMessages` 10000, stream-consumer `msg.batchSize`/`msg.options.max_messages` 10000 and `msg.options.expires` 60000 ms.
+- No node starts a child process or writes a file.
+
 ### 1.0.1 – Release and CI hardening
 
 - Fixed CI's embedded NATS server startup on clean runners.

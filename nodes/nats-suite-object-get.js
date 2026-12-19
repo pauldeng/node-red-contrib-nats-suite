@@ -3,6 +3,7 @@
 const { Objm } = require('@nats-io/obj');
 const { nanos } = require('@nats-io/nats-core');
 const { resolveServer } = require('../lib/connect');
+const { fromNats } = require('../lib/headers');
 const { attachStatus } = require('../lib/status');
 
 module.exports = function (RED) {
@@ -41,18 +42,9 @@ module.exports = function (RED) {
       },
     });
 
-    // ObjectInfo.headers is a MsgHdrs instance (@nats-io/nats-core), not a
-    // plain object - flatten it for msg.metadata.
-    // ponytail: hdrs.get() returns only the last value per key, so a
-    // multi-valued header collapses to one string - matches how the rest of
-    // this codebase treats headers. Switch to hdrs.values(key) if a caller
-    // ever needs every value.
-    const headersToObject = hdrs => {
-      if (!hdrs) return {};
-      const obj = {};
-      for (const key of hdrs.keys()) obj[key] = hdrs.get(key);
-      return obj;
-    };
+    // ObjectInfo.headers is a MsgHdrs instance, or a plain object in a watch
+    // event; msg.info and msg.metadata need a plain object.
+    const headersToObject = fromNats;
 
     // Objm#create() is create-or-open (a no-op if the bucket already
     // exists), so it replaces the old try-bare-open-then-create fallback.

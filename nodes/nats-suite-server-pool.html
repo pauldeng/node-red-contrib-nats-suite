@@ -61,7 +61,7 @@
   ### Operations
 
   - `get-servers` - returns the connection's current server pool.
-  - `set-servers` - replaces the pool with a new list of `host:port` entries.
+  - `set-servers` - replaces the pool with a new list of `host:port` entries. An entry with user info (`user:pass@` or `token@`) rejects the whole list and the pool stays as it was (`msg.error.code` is `URL_HAS_CREDENTIALS`). Put credentials in the server config node.
 
   The operation can be overridden per-message via `msg.operation`.
 

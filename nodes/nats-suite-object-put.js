@@ -2,8 +2,9 @@
 
 const { readFile } = require('node:fs/promises');
 const { Objm } = require('@nats-io/obj');
-const { nanos, headers: natsHeaders } = require('@nats-io/nats-core');
+const { nanos } = require('@nats-io/nats-core');
 const { resolveServer } = require('../lib/connect');
+const { fromNats, toNats } = require('../lib/headers');
 const { attachStatus } = require('../lib/status');
 
 module.exports = function (RED) {
@@ -34,18 +35,9 @@ module.exports = function (RED) {
       return undefined;
     };
 
-    // ObjectInfo.headers is a MsgHdrs instance (@nats-io/nats-core), not a
-    // plain object - flatten it so msg.info stays JSON-serializable.
-    // ponytail: hdrs.get() returns only the last value per key, so a
-    // multi-valued header collapses to one string - matches how the rest of
-    // this codebase treats headers. Switch to hdrs.values(key) if a caller
-    // ever needs every value.
-    const headersToObject = hdrs => {
-      if (!hdrs) return {};
-      const obj = {};
-      for (const key of hdrs.keys()) obj[key] = hdrs.get(key);
-      return obj;
-    };
+    // ObjectInfo.headers is a MsgHdrs instance, or a plain object in a watch
+    // event; msg.info and msg.metadata need a plain object.
+    const headersToObject = fromNats;
 
     // Helper: Get or create Object Store. Objm#create() is create-or-open
     // (a no-op if the bucket already exists), so it replaces the old
@@ -383,10 +375,10 @@ module.exports = function (RED) {
         }
 
         // Prepare metadata
-        const metadata = {};
-        if (msg.metadata && typeof msg.metadata === 'object') {
-          Object.assign(metadata, msg.metadata);
-        }
+        const metadata =
+          msg.metadata && typeof msg.metadata === 'object'
+            ? { ...msg.metadata }
+            : {};
         if (config.description) {
           metadata.description = config.description;
         }
@@ -399,14 +391,11 @@ module.exports = function (RED) {
         // Upload object. putBlob() takes the fully-buffered bytes directly;
         // put() wants a ReadableStream, which we don't have here. headers
         // must be a MsgHdrs instance, not a plain object.
-        let msgHeaders;
-        const headerEntries = Object.entries(metadata).filter(
-          ([k]) => k !== 'description'
+        const msgHeaders = toNats(
+          Object.fromEntries(
+            Object.entries(metadata).filter(([k]) => k !== 'description')
+          )
         );
-        if (headerEntries.length > 0) {
-          msgHeaders = natsHeaders();
-          headerEntries.forEach(([k, v]) => msgHeaders.set(k, String(v)));
-        }
 
         const info = await os.putBlob(
           {

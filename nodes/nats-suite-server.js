@@ -2,6 +2,7 @@ const { connect } = require('@nats-io/transport-node');
 const { jwtAuthenticator, nkeyAuthenticator } = require('@nats-io/nats-core');
 const fs = require('fs');
 const { once } = require('events');
+const { hasUserInfo, stripUserInfo } = require('../lib/connect');
 const { setTimeout: sleep } = require('timers/promises');
 
 module.exports = function (RED) {
@@ -50,7 +51,10 @@ module.exports = function (RED) {
     }
 
     // Debug connection info
-    if (isDebug) this.log(`[NATS] Connecting to: ${this.server}`);
+    if (isDebug)
+      this.log(
+        `[NATS] Connecting to: ${(this.server || '').split(',').map(stripUserInfo).join(', ')}`
+      );
     this.connection = null;
     this.connectionStatus = 'disconnected';
     this.listeners = new Set();
@@ -133,7 +137,15 @@ module.exports = function (RED) {
       connectionStartTime: null,
     };
 
-    const servers = this.server.split(',');
+    // A URL is exported with the flow, so it must not hold a credential.
+    // Use the credential fields instead. The message never repeats the URL.
+    const servers = (this.server || '').split(',');
+    const urlError = servers.some(hasUserInfo)
+      ? new Error(
+          'The server URL has user info (user:pass@ or token@). Move it to the credential fields and rotate it.'
+        )
+      : null;
+    if (urlError) this.error(urlError.message);
 
     this.connectTimeout = parseInt(n.timeout, 10);
     if (!Number.isFinite(this.connectTimeout) || this.connectTimeout < 1000) {
@@ -367,7 +379,9 @@ module.exports = function (RED) {
       }
     };
 
+    let lastFailure = '';
     const connectNats = async () => {
+      if (urlError) throw urlError;
       while (!closing) {
         try {
           this.connectionStatus = 'connecting';
@@ -469,6 +483,7 @@ module.exports = function (RED) {
             }
           })();
 
+          lastFailure = '';
           this.connectionStatus = 'connected';
           this.connectionStats.lastConnected = Date.now();
           this.connectionStats.connectionStartTime = Date.now();
@@ -490,6 +505,11 @@ module.exports = function (RED) {
           this.connectionStats.lastDisconnected = Date.now();
           this.emitStatusChange();
           if (closing) throw err;
+          // Say why, once per distinct reason: the loop retries every second.
+          if (err.message !== lastFailure) {
+            lastFailure = err.message;
+            this.warn(`[NATS] Connection failed: ${err.message}`);
+          }
           await waitForRetry();
         }
       }
@@ -498,6 +518,8 @@ module.exports = function (RED) {
 
     // Set initial status
     this.emitStatusChange();
+    if (urlError)
+      this.status({ fill: 'red', shape: 'ring', text: 'URL has credentials' });
 
     // Single-flight connect. Every consumer node calls getConnection() at startup,
     // and the config node kicks off its own initial attempt, so without this a

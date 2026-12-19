@@ -1,9 +1,17 @@
 <script type="text/javascript">
+  // Same rule as lib/connect.js: a NATS server URL never needs an '@'.
   RED.nodes.registerType('nats-suite-server', {
     category: 'config',
     icon: 'nats-icon-white.png',
     defaults: {
-      server: { value: '', required: false },
+      server: {
+        value: '',
+        required: false,
+        validate: function (v) {
+          // user:pass@ and token@ are secrets in an exported property.
+          return !(v || '').split(',').some(u => u.includes('@'));
+        },
+      },
       authMethod: { value: 'none' },
       enableTLS: { value: false },
       tlsRejectUnauthorized: { value: true },
@@ -35,7 +43,14 @@
       nkeySeed: { type: 'password' },
     },
     label: function () {
-      return this.server || 'NATS Server';
+      // Strip user info here too: an imported flow is not validated before it
+      // is shown, and the label is displayed everywhere.
+      return (
+        (this.server || '')
+          .split(',')
+          .map(u => u.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, '$1'))
+          .join(',') || 'NATS Server'
+      );
     },
     paletteLabel: 'nats server',
     oneditprepare: function () {
@@ -55,6 +70,7 @@
         $(
           '#auth-userpass-section, #auth-token-section, #auth-jwt-section, #auth-nkey-section'
         ).hide();
+        // One NKey seed field, shared by JWT and NKey.
         switch (authMethod) {
           case 'userpass':
             $('#auth-userpass-section').slideDown(200);
@@ -64,6 +80,7 @@
             break;
           case 'jwt':
             $('#auth-jwt-section').slideDown(200);
+            $('#auth-nkey-section').slideDown(200);
             break;
           case 'nkey':
             $('#auth-nkey-section').slideDown(200);
@@ -92,29 +109,9 @@
       updateTLSFields();
       updateTracingFields();
 
-      // Sync nkeySeed value to the nkey-only textarea on open
-      $('#node-config-input-nkeySeed-nkey').val(
-        $('#node-config-input-nkeySeed').val()
-      );
-
-      // Keep both nkeySeed fields in sync as the user types
-      $('#node-config-input-nkeySeed').on('input', function () {
-        $('#node-config-input-nkeySeed-nkey').val($(this).val());
-      });
-      $('#node-config-input-nkeySeed-nkey').on('input', function () {
-        $('#node-config-input-nkeySeed').val($(this).val());
-      });
-
       $('#node-config-input-authMethod').on('change', updateAuthFields);
       $('#node-config-input-enableTLS').on('change', updateTLSFields);
       $('#node-config-input-enableTracing').on('change', updateTracingFields);
-    },
-    oneditsave: function () {
-      // Ensure the nkey-only field value is written back to the credential field Node-RED reads
-      const nkeyVal = $('#node-config-input-nkeySeed-nkey').val();
-      if ($('#node-config-input-authMethod').val() === 'nkey' && nkeyVal) {
-        $('#node-config-input-nkeySeed').val(nkeyVal);
-      }
     },
   });
 </script>
@@ -259,7 +256,7 @@
           <label><i class="fa fa-link"></i>NATS Server URL</label>
           <input type="text" id="node-config-input-server" placeholder="nats://localhost:4222">
           <div class="form-tips">
-            Examples: <code>nats://localhost:4222</code>, <code>nats://server1:4222,nats://server2:4222</code>
+            Examples: <code>nats://localhost:4222</code>, <code>nats://server1:4222,nats://server2:4222</code>. No <code>user:pass@</code> or <code>token@</code>: use the credential fields below.
           </div>
         </div>
 
@@ -319,17 +316,13 @@
             <label><i class="fa fa-certificate"></i>JWT Token</label>
             <textarea id="node-config-input-jwt" rows="3" placeholder="Paste JWT here..."></textarea>
           </div>
-          <div class="nats-form-row">
-            <label><i class="fa fa-fingerprint"></i>NKey Seed</label>
-            <textarea id="node-config-input-nkeySeed" rows="2" placeholder="Paste NKey seed here..."></textarea>
-          </div>
         </div>
 
-        <!-- NKey Only -->
+        <!-- NKey seed: the one input, shown for JWT + NKey and for NKey only -->
         <div id="auth-nkey-section" class="nats-auth-section">
           <div class="nats-form-row">
             <label><i class="fa fa-fingerprint"></i>NKey Seed</label>
-            <textarea id="node-config-input-nkeySeed-nkey" rows="2" placeholder="Paste NKey seed here..."></textarea>
+            <textarea id="node-config-input-nkeySeed" rows="2" placeholder="Paste NKey seed here..."></textarea>
           </div>
         </div>
 
@@ -433,6 +426,8 @@
 
   - `nats://localhost:4222` - Local server
   - `nats://server1:4222,nats://server2:4222` - Cluster
+
+  A URL with user info (`user:pass@host` or `token@host`) is rejected: the URL is exported with the flow. Put credentials in the authentication fields. If a credential was ever in an exported URL, rotate it.
 
   ### Authentication
 

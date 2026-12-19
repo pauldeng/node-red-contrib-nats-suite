@@ -515,6 +515,8 @@
   consumer already created with a matching priority policy - a
   `msg.options` override always wins over these configured defaults.
 
+  A message value is capped: `msg.batchSize` and `msg.options.max_messages` at 10000, `msg.options.expires` at 60000 ms.
+
   ### Acknowledgment
 
   The Ack Policy sets the mode. The mode is the delivery guarantee.

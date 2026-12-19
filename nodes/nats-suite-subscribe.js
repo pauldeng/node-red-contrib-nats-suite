@@ -1,6 +1,7 @@
 'use strict';
 
 const { resolveServer } = require('../lib/connect');
+const { fromNats } = require('../lib/headers');
 const { attachStatus } = require('../lib/status');
 const { fromMsg } = require('../lib/payload');
 
@@ -117,11 +118,7 @@ module.exports = function (RED) {
         }
 
         if (msg.headers) {
-          const headers = {};
-          for (const [key, values] of msg.headers) {
-            headers[key] = values.length === 1 ? values[0] : values;
-          }
-          send_message.headers = headers;
+          send_message.headers = fromNats(msg.headers);
         }
 
         if (isDebug) {

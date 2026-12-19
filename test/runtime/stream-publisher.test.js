@@ -11,7 +11,7 @@
 //     -> 'existing stream: ...'      (jetstream.test.js persistMode-existing warning)
 //   publish output fields, Complete, dedup id, headers, subject precedence, msg.operation
 //     -> 'publish: ...'              (contracts.test.js Catch/Complete; upgrade.test.js subject precedence)
-//   Nats-Stream-Source header rejected (10227, section 24 probe 3)
+//   Nats-Stream-Source header dropped on publish (T8; the server rejects it with 10227)
 //     -> 'headers: ...'
 //   expectLastMsgID / expectLastSequence -> 'expect: ...' (jetstream.test.js expect)
 //   falsy payload matrix (D23)       -> 'payload matrix ...' (upgrade.test.js payload matrix, stream column)
@@ -284,7 +284,7 @@ describe('stream-publisher', () => {
       inject('src', 'pub', [
         ['payload', 'x', 'str'],
         ['subject', subj('pub.src'), 'str'],
-        ['headers', '{"Nats-Stream-Source":"other"}', 'json'],
+        ['headers', '{"Nats-Stream-Source":"other","x-keep":"k"}', 'json'],
       ]),
       inject('subj-msg', 'pub', [
         ['payload', 'by-msg', 'str'],
@@ -604,28 +604,33 @@ return msg;`,
     assert.equal(await count(S('PUB'), subj('pub.topic')), 0);
   });
 
-  test('headers: Nats-Stream-Source is rejected by the server (error 10227)', async t => {
-    // Servers before 2.15 accept the header.
-    const [major, minor] = nc.info.version.split('.').map(Number);
-    if (major === 2 && minor < 15)
-      return t.skip(`nats-server ${nc.info.version}`);
-    const [out, c] = await Promise.all([
+  test('headers: Nats-Stream-Source is dropped, the other headers are published (error 10227 avoided)', async () => {
+    // The server rejects the header on nats-server 2.15 and later (T8, section 9b).
+    const caughtError = (async () => {
+      try {
+        await red.waitForDebug(
+          d => d.id === 'dbgc' && d.msg?.payload === 'x',
+          1000 // allow-timer: bounded negative window, nothing marks "no error"
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    const [out] = await Promise.all([
       red.waitForDebug(d => d.id === 'dbg' && d.msg.payload === 'x'),
-      red.waitForDebug(d => d.id === 'dbgc' && d.msg.payload === 'x'),
       red.inject('i-src'),
     ]);
-    assert.equal(out.msg.published, false);
-    assert.equal(c.msg.error.source.id, 'n-pub');
-    // BUG(T5): a JetStream API error reaches Catch without msg.error.code (the
-    // server code 10227 is only in the text), unlike INVALID_SUBJECT.
+    assert.equal(await caughtError, false, 'nothing reaches Catch');
+    assert.equal(out.msg.published, true);
+    const seq = (
+      await jsm.streams.getMessage(S('PUB'), { last_by_subj: subj('pub.src') })
+    ).seq;
+    const { header } = await stored(S('PUB'), seq);
     assert.deepEqual(
-      [
-        c.msg.error.code,
-        /stream source header is not allowed/.test(c.msg.error.message),
-      ],
-      [undefined, true]
+      [header.get('Nats-Stream-Source'), header.get('x-keep')],
+      ['', 'k']
     );
-    assert.equal(await count(S('PUB'), subj('pub.src')), 0);
   });
 
   test('expect: lastMsgID and lastSequence are enforced by the server', async () => {

@@ -312,6 +312,57 @@ describe('server-pool', () => {
     assert.deepEqual((await get()).payload, before.payload);
   });
 
+  // T8: user info in a set-servers entry. The client keeps the URL as given and msg.servers shows it.
+  test('set-servers rejects an entry with user info (token-only, user:pass, one bad entry in a list) and keeps the pool', async () => {
+    const tok = `tok-${Math.random().toString(36).slice(2)}`;
+    const pw = `pw-${Math.random().toString(36).slice(2)}`;
+    const good = b.url;
+    const lists = {
+      token: [`nats://${tok}@127.0.0.1:${b.port}`],
+      userpass: [`nats://alice:${pw}@127.0.0.1:${b.port}`],
+      slashes: [`nats:///${tok}@127.0.0.1:${b.port}`],
+      mixed: [good, `${tok}@127.0.0.1:${b.port}`],
+    };
+    const flow = getFlow();
+    for (const [name, list] of Object.entries(lists))
+      flow.push({
+        id: `i-${name}`,
+        type: 'inject',
+        z: 'tab',
+        props: [
+          { p: 'operation', v: 'set-servers', vt: 'str' },
+          { p: 'payload', v: JSON.stringify(list), vt: 'json' },
+        ],
+        wires: [['n-pool']],
+      });
+    await Promise.all([
+      red.waitForStatus('n-pool', s => s.fill === 'green'),
+      red.deploy(flow),
+    ]);
+    const seen = [];
+    const get = async () => {
+      const [m] = await Promise.all([
+        red.waitForDebug(d => Array.isArray(d.msg?.servers)),
+        red.inject('i-get'),
+      ]);
+      seen.push(m.msg);
+      return m.msg;
+    };
+    const before = await get();
+    for (const name of Object.keys(lists)) {
+      const [err] = await Promise.all([
+        red.waitForDebug(d => d.msg?.error?.source?.id === 'n-pool'),
+        red.inject(`i-${name}`),
+      ]);
+      seen.push(err.msg.error); // the rejected list is the caller's own msg.payload
+      assert.equal(err.msg.error.code, 'URL_HAS_CREDENTIALS', name);
+      assert.deepEqual((await get()).payload, before.payload, name);
+    }
+    const everything = JSON.stringify(seen) + red.lines.join('\n');
+    assert.ok(!everything.includes(tok) && !everything.includes(pw));
+    assert.ok(!before.payload.join().includes(String(b.port)), 'pool kept');
+  });
+
   // R58: gossip. Two clustered brokers; the client dials only A and learns B from A's INFO.
   // TLS-upgrade gossip and ignoreClusterUpdates are dropped by decision (PLAN.md, D28): no node
   // exposes ignoreClusterUpdates and TLS-upgrade gossip is nats.js internal.

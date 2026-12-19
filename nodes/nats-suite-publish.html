@@ -571,7 +571,7 @@
   msg.replyCount = 2;
   ```
 
-  Per-message overrides (all optional, fall back to the node's configured defaults): `msg.requestManyStrategy`, `msg.requestManyMaxWait`, `msg.requestManyMaxMessages`, `msg.requestManyStall`.
+  Per-message overrides (all optional, fall back to the node's configured defaults): `msg.requestManyStrategy`, `msg.requestManyMaxWait`, `msg.requestManyMaxMessages`, `msg.requestManyStall`. A message value is capped: 60000 ms for the wait and the stall, 10000 for the message count.
 
   ### Subject Wildcards
 

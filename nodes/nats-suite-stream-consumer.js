@@ -7,6 +7,8 @@ const {
   jetstreamManager,
 } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
+const { fromNats } = require('../lib/headers');
+const { capInt } = require('../lib/limits');
 const { attachStatus } = require('../lib/status');
 const { fromMsg } = require('../lib/payload');
 const { parseDuration } = require('../lib/duration');
@@ -292,11 +294,7 @@ module.exports = function (RED) {
 
         // Add headers if present
         if (jetMsg.headers) {
-          const headers = {};
-          for (const [key, values] of jetMsg.headers) {
-            headers[key] = values.length === 1 ? values[0] : values;
-          }
-          outMsg.headers = headers;
+          outMsg.headers = fromNats(jetMsg.headers);
         }
 
         // Add acknowledgment functions based on policy (D19). A call after
@@ -383,12 +381,14 @@ module.exports = function (RED) {
         isConsuming = true;
 
         const maxWait =
-          parseInt(msg.options?.expires ?? config.maxWait, 10) || 1000;
+          (msg.options?.expires != null
+            ? capInt(msg.options.expires, 60000)
+            : parseInt(config.maxWait, 10)) || 1000;
+        const override = msg.options?.max_messages ?? msg.batchSize;
         const batch =
-          parseInt(
-            msg.options?.max_messages ?? msg.batchSize ?? config.batchSize,
-            10
-          ) || 1;
+          (override != null
+            ? capInt(override, 10000)
+            : parseInt(config.batchSize, 10)) || 1;
 
         // Set waiting status (blue) before fetching
         node.status({
@@ -622,11 +622,7 @@ module.exports = function (RED) {
             msg.sequence = toNumber(storedMsg.seq);
             msg.timestamp = storedMsg.timestamp;
             if (storedMsg.header) {
-              const headers = {};
-              for (const [key, values] of storedMsg.header) {
-                headers[key] = values.length === 1 ? values[0] : values;
-              }
-              msg.headers = headers;
+              msg.headers = fromNats(storedMsg.header);
             }
             setGreenStatus(streamName);
             break;

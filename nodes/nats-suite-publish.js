@@ -1,7 +1,9 @@
 'use strict';
 
-const { TimeoutError, headers: natsHeaders } = require('@nats-io/nats-core');
+const { TimeoutError } = require('@nats-io/nats-core');
 const { resolveServer } = require('../lib/connect');
+const { fromNats, toNats } = require('../lib/headers');
+const { capInt } = require('../lib/limits');
 const { attachStatus } = require('../lib/status');
 const { checkSubject } = require('../lib/subject');
 
@@ -83,10 +85,10 @@ module.exports = function (RED) {
     // Merge static config headers with dynamic msg.headers into a NATS MsgHdrs
     function buildHeaders(msg) {
       if (!config.enableHeaders) return undefined;
-      const headersObj = {};
+      let headersObj = {};
       if (config.headers && config.headers.trim() !== '') {
         try {
-          Object.assign(headersObj, JSON.parse(config.headers));
+          headersObj = { ...JSON.parse(config.headers) };
         } catch (err) {
           node.warn(
             `[NATS-SUITE PUBLISH] Failed to parse static headers: ${err.message}`
@@ -94,14 +96,9 @@ module.exports = function (RED) {
         }
       }
       if (msg.headers && typeof msg.headers === 'object') {
-        Object.assign(headersObj, msg.headers);
+        headersObj = { ...headersObj, ...msg.headers };
       }
-      if (Object.keys(headersObj).length === 0) return undefined;
-      const msgHeaders = natsHeaders();
-      Object.keys(headersObj).forEach(key =>
-        msgHeaders.append(key, String(headersObj[key]))
-      );
-      return msgHeaders;
+      return toNats(headersObj);
     }
 
     // Briefly show a transient status, then fall back to 'connected'
@@ -242,7 +239,7 @@ module.exports = function (RED) {
       const strategy =
         msg.requestManyStrategy || config.requestManyStrategy || 'timer';
       const maxWait =
-        parseInt(msg.requestManyMaxWait, 10) ||
+        capInt(msg.requestManyMaxWait, 60000) ||
         parseInt(config.requestManyMaxWait, 10) ||
         2000;
       if (!(maxWait > 0)) {
@@ -269,7 +266,11 @@ module.exports = function (RED) {
           msg.requestManyMaxMessages !== undefined
             ? msg.requestManyMaxMessages
             : config.requestManyMaxMessages;
-        const maxMessages = parseInt(maxMessagesRaw, 10);
+        // A msg override is capped; the node's own setting is not.
+        const maxMessages =
+          msg.requestManyMaxMessages !== undefined
+            ? capInt(maxMessagesRaw, 10000)
+            : parseInt(maxMessagesRaw, 10);
         if (maxMessages > 0) requestManyOpts.maxMessages = maxMessages;
       }
 
@@ -278,7 +279,10 @@ module.exports = function (RED) {
           msg.requestManyStall !== undefined
             ? msg.requestManyStall
             : config.requestManyStall;
-        const stall = parseInt(stallRaw, 10);
+        const stall =
+          msg.requestManyStall !== undefined
+            ? capInt(stallRaw, 60000)
+            : parseInt(stallRaw, 10);
         if (stall > 0) requestManyOpts.stall = stall;
       }
 
@@ -314,13 +318,7 @@ module.exports = function (RED) {
           } catch {
             replyPayload = m.string();
           }
-          let replyHeaders;
-          if (m.headers) {
-            replyHeaders = {};
-            for (const [key, values] of m.headers) {
-              replyHeaders[key] = values.length === 1 ? values[0] : values;
-            }
-          }
+          const replyHeaders = m.headers ? fromNats(m.headers) : undefined;
           replies.push({
             payload: replyPayload,
             headers: replyHeaders,

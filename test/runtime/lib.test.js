@@ -9,12 +9,19 @@
 //   resolveServer x3, attachStatus x4, toPayload x3, fromMsg x5, parseDuration x2,
 //   parseSize x2          -> kept below, same names, with one change:
 //   resolveServer failure paths now also pin the input handler (R21).
-// New: checkSubject (D20), which had only deployed-flow coverage.
+// New: checkSubject (D20), which had only deployed-flow coverage; T8: hasUserInfo, stripUserInfo, fromNats, toNats, capInt.
 // Dropped: none.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { resolveServer } = require('../../lib/connect');
+const {
+  resolveServer,
+  hasUserInfo,
+  stripUserInfo,
+} = require('../../lib/connect');
+const { fromNats, toNats } = require('../../lib/headers');
+const { capInt } = require('../../lib/limits');
+const { headers: natsHeaders } = require('@nats-io/nats-core');
 const { attachStatus } = require('../../lib/status');
 const { toPayload, fromMsg } = require('../../lib/payload');
 const { parseDuration, parseSize } = require('../../lib/duration');
@@ -298,4 +305,97 @@ test('checkSubject: accepts concrete subjects, rejects wildcards, empty tokens, 
     assert.equal(err?.code, 'INVALID_SUBJECT');
     assert.equal(err.message, 'Invalid destination subject');
   }
+});
+
+// --- T8: lib/connect.js user info, lib/headers.js, lib/limits.js ---------------
+
+test('hasUserInfo / stripUserInfo: any @ in a server URL is user info; the stripped form keeps no secret', () => {
+  const bad = [
+    'nats://alice:s3cret@h:4222',
+    'nats://tok@h:4222',
+    'tls://a:b@h',
+    'alice:s3cret@h:4222',
+    'tok@h',
+    ' nats://tok@h:4222 ',
+    'nats://us@er:p@ss@h:4222',
+    '//user:pass@h:4222',
+    'nats:///user:pass@h:4222',
+    'nats:///tok@h:4222',
+    'foo:bar://user:pass@h:4222',
+    'nats://us%40er:p%3Ass@h:4222',
+    'nats://tok@[::1]:4222',
+    'tok@[::1]:4222',
+    // forms that WHATWG URL parsing in nats.js still accepts (review C6)
+    'nats://\\/user:pass@h:4222',
+    'nats://\t/user:pass@h:4222',
+    '/://user:pass@h:4222',
+    'nats://a/::ffff:user:pass@h:4222',
+    // a NATS server URL has no path, so an @ there is rejected too
+    'nats://h:4222/p@th',
+    'nats://h/?q=a@b',
+  ];
+  const ok = ['nats://h:4222', 'tls://h', 'h:4222', 'h', 'nats://[::1]:4222'];
+  assert.deepEqual(
+    bad.map(hasUserInfo),
+    bad.map(() => true)
+  );
+  assert.deepEqual(
+    ok.map(hasUserInfo),
+    ok.map(() => false)
+  );
+  for (const u of bad) {
+    const out = stripUserInfo(u);
+    assert.ok(
+      !/@|s3cret|pass|tok|p%3Ass/.test(out),
+      `${JSON.stringify(u)} -> ${out}`
+    );
+  }
+  assert.equal(stripUserInfo('nats://alice:s3cret@h:4222'), 'nats://h:4222');
+  assert.equal(stripUserInfo('tok@[::1]:4222'), '[::1]:4222');
+  assert.deepEqual(ok.map(stripUserInfo), ok);
+});
+
+test('fromNats: dangerous names stay own keys, one value is a string, several an array, plain objects work', () => {
+  const h = natsHeaders();
+  h.append('__proto__', 'a');
+  h.append('__proto__', 'b');
+  h.append('constructor', 'c');
+  h.append('one', '1');
+  const out = fromNats(h);
+  assert.equal(Object.getPrototypeOf(out), Object.prototype);
+  assert.deepEqual(Object.entries(out).sort(), [
+    ['__proto__', ['a', 'b']],
+    ['constructor', 'c'],
+    ['one', '1'],
+  ]);
+  assert.equal({}.a, undefined);
+  // object-get watch events carry a plain object, not MsgHdrs
+  assert.deepEqual(fromNats({ k: 'v', m: ['1', '2'] }), {
+    k: 'v',
+    m: ['1', '2'],
+  });
+  assert.deepEqual([fromNats(undefined), fromNats(null)], [{}, {}]);
+});
+
+test('toNats: arrays are several values, own dangerous keys are sent, nothing to send is undefined', () => {
+  const parsed = JSON.parse('{"__proto__":"p","multi":["a","b"],"n":5}');
+  const h = toNats(parsed);
+  assert.deepEqual([...h].sort(), [
+    ['__proto__', ['p']],
+    ['multi', ['a', 'b']],
+    ['n', ['5']],
+  ]);
+  // a prototype-borne key is not an own key and is not sent
+  assert.equal(toNats(Object.create({ inherited: 'x' })), undefined);
+  assert.deepEqual(
+    [toNats({}), toNats(null), toNats('s')],
+    [undefined, undefined, undefined]
+  );
+});
+
+test('capInt: caps a number, keeps a smaller one, NaN stays NaN', () => {
+  assert.deepEqual(
+    [capInt('99999999', 60000), capInt(5, 60000), capInt('x', 60000)],
+    [60000, 5, NaN]
+  );
 });
