@@ -2,7 +2,7 @@
 
 <!-- markdownlint-disable MD024 -->
 
-## 2.0.0
+## 2.0.0 – 2026-12-20
 
 Version 2.0.0 removes the server manager node, simplifies every node, and adds
 new NATS features. It needs Node.js 24 and nats-server 2.14 or later. Read
