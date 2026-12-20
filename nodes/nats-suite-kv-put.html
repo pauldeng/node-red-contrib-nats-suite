@@ -22,218 +22,248 @@
       valueFrom: { value: 'payload' },
       stringifyJSON: { value: true },
       createMarkerTTL: { value: '' },
-      debug: { value: false },
     },
     inputs: 1,
     outputs: 1,
-    icon: 'nats-icon-white.png',
-    align: 'right',
+    icon: 'font-awesome/fa-pencil-square-o',
+    inputLabels: 'value',
+    outputLabels: 'result',
     label: function () {
-      return this.name || `kv put (${this.bucket || 'bucket'})`;
+      return this.name || `kv put ${this.bucket || ''}`.trim();
     },
-    paletteLabel: 'nats kv put',
+    paletteLabel: 'kv put',
     oneditprepare: function () {
-      // Operation handler
-      $('#node-input-operation').on('change', function () {
-        const op = $(this).val();
-        if (
-          [
-            'bucket-create',
-            'bucket-info',
-            'bucket-delete',
-            'bucket-list',
-          ].includes(op)
-        ) {
-          $('#key-value-config').slideUp(200);
-        } else {
-          $('#key-value-config').slideDown(200);
-          if (op === 'put' || op === 'create') {
-            $('#value-config').slideDown(200);
-          } else {
-            $('#value-config').slideUp(200);
-          }
-        }
-        $('#create-marker-ttl-row, #create-marker-ttl-tip').toggle(
-          op === 'create'
+      // A 1.0.1 node may lack newer properties: show the default, not an empty select.
+      $.each(this._def.defaults, (k, d) => {
+        const $s = $('#node-input-' + k);
+        if ($s.is('select') && $s.val() === null) $s.val(d.value);
+      });
+      const tabs = RED.tabs.create({
+        id: 'nats-suite-kv-put-tabs',
+        onchange: function (tab) {
+          $('#nats-suite-kv-put-tabs-content').children().hide();
+          $('#' + tab.id).show();
+        },
+      });
+      tabs.addTab({ id: 'kv-put-tab-props', label: 'Properties' });
+      tabs.addTab({ id: 'kv-put-tab-adv', label: 'Advanced' });
+      setTimeout(function () {
+        tabs.resize();
+      }, 0);
+
+      const refresh = () => {
+        const op = $('#node-input-operation').val();
+        const bucketOp = op.startsWith('bucket-');
+        const hasValue = op === 'put' || op === 'create' || op === 'update';
+        $('.kv-put-key').toggle(!bucketOp);
+        $('.kv-put-value').toggle(hasValue);
+        $('.kv-put-create').toggle(op === 'create');
+        $('.kv-put-bucket').toggle(op === 'bucket-create');
+        $('.kv-put-none').toggle(!hasValue && op !== 'bucket-create');
+        $('#key-config-row').toggle(
+          !bucketOp && $('#node-input-keyFrom').val() === 'config'
         );
-      });
-
-      // Key source handler
-      $('#node-input-keyFrom').on('change', function () {
-        if ($(this).val() === 'config') {
-          $('#key-config-row').slideDown(200);
-        } else {
-          $('#key-config-row').slideUp(200);
-        }
-      });
-
-      // Value source handler
-      $('#node-input-valueFrom').on('change', function () {
-        if ($(this).val() === 'config') {
-          $('#value-config-row').slideDown(200);
-        } else {
-          $('#value-config-row').slideUp(200);
-        }
-      });
-
-      // Trigger initial state
-      $('#node-input-operation').trigger('change');
-      $('#node-input-keyFrom').trigger('change');
-      $('#node-input-valueFrom').trigger('change');
+        $('#value-config-row').toggle(
+          hasValue && $('#node-input-valueFrom').val() === 'config'
+        );
+      };
+      $('#node-input-operation, #node-input-keyFrom, #node-input-valueFrom').on(
+        'change',
+        refresh
+      );
+      refresh();
     },
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-kv-put">
+<script type="text/html" data-template-name="nats-suite-kv-put">
   <div class="form-row">
-    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-    <input type="text" id="node-input-name" placeholder="Optional display name">
+    <ul id="nats-suite-kv-put-tabs"></ul>
   </div>
-  <div class="form-row">
-    <label for="node-input-server"><i class="fa fa-server"></i> NATS Server</label>
-    <input type="text" id="node-input-server">
-  </div>
-  <div class="form-row">
-    <label for="node-input-bucket"><i class="fa fa-database"></i> Bucket Name</label>
-    <input type="text" id="node-input-bucket" placeholder="my-bucket" style="width:70%">
-  </div>
-  <div class="form-row">
-    <label for="node-input-debug"> </label>
-    <label for="node-input-debug" style="width:70%">
-      <input type="checkbox" id="node-input-debug" style="display:inline-block; width:22px; vertical-align:top;">Enable Debug Logging
-    </label>
-  </div>
-
-  <h4>Bucket Settings</h4>
-  <div class="form-tips">Used only if the bucket does not exist yet and needs to be created.</div>
-  <div class="form-row">
-    <label for="node-input-description">Description</label>
-    <input type="text" id="node-input-description" style="width:70%">
-  </div>
-  <div class="form-row">
-    <label for="node-input-history">History</label>
-    <input type="number" id="node-input-history" min="1" max="64" style="width:70%">
-  </div>
-  <div class="form-row">
-    <label for="node-input-maxAge">Max Age (s)</label>
-    <input type="number" id="node-input-maxAge" min="0" style="width:70%">
-  </div>
-  <div class="form-row">
-    <label for="node-input-maxBytes">Max Bytes</label>
-    <input type="number" id="node-input-maxBytes" min="0" style="width:70%">
-  </div>
-  <div class="form-row">
-    <label for="node-input-maxValueSize">Max Value Size</label>
-    <input type="number" id="node-input-maxValueSize" min="0" style="width:70%">
-  </div>
-  <div class="form-row">
-    <label for="node-input-storage">Storage</label>
-    <select id="node-input-storage" style="width:70%">
-      <option value="file">File</option>
-      <option value="memory">Memory</option>
-    </select>
-  </div>
-  <div class="form-row">
-    <label for="node-input-replicas">Replicas</label>
-    <input type="number" id="node-input-replicas" min="1" style="width:70%">
-  </div>
-  <div class="form-row">
-    <label for="node-input-compression"> </label>
-    <label for="node-input-compression" style="width:70%">
-      <input type="checkbox" id="node-input-compression" style="display:inline-block; width:22px; vertical-align:top;">Enable Compression
-    </label>
-  </div>
-  <div class="form-row">
-    <label for="node-input-bucketMarkerTTL">Marker TTL (ms)</label>
-    <input type="number" id="node-input-bucketMarkerTTL" min="0" placeholder="0 (disabled)" style="width:70%">
-  </div>
-  <div class="form-row form-tips">Enables per-key marker TTL (below) for the whole bucket. Cannot be disabled once set to a non-zero value.</div>
-
-  <h4>Operation</h4>
-  <div class="form-row">
-    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
-    <select id="node-input-operation" style="width:70%">
-      <option value="put">Put (Create/Update)</option>
-      <option value="create">Create (Only if New)</option>
-      <option value="update">Update (Only if Exists)</option>
-      <option value="delete">Delete Key</option>
-      <option value="purge">Purge Key (All Revisions)</option>
-      <option value="bucket-create">Create Bucket</option>
-      <option value="bucket-info">Bucket Info</option>
-      <option value="bucket-delete">Delete Bucket</option>
-      <option value="bucket-list">List Buckets</option>
-    </select>
-  </div>
-
-  <div id="key-value-config">
-    <div class="form-row">
-      <label for="node-input-keyFrom"><i class="fa fa-arrow-right"></i> Key From</label>
-      <select id="node-input-keyFrom" style="width:70%">
-        <option value="config">Configuration</option>
-        <option value="msg">msg.key</option>
-        <option value="topic">msg.topic</option>
-      </select>
-    </div>
-    <div class="form-row" id="key-config-row">
-      <label for="node-input-key"><i class="fa fa-key"></i> Key</label>
-      <input type="text" id="node-input-key" placeholder="config.production.speed" style="width:70%">
-    </div>
-    <div class="form-row" id="create-marker-ttl-row" style="display:none;">
-      <label for="node-input-createMarkerTTL">Marker TTL</label>
-      <input type="text" id="node-input-createMarkerTTL" placeholder="10s / 1m / 1h" style="width:70%">
-    </div>
-    <div class="form-row form-tips" id="create-marker-ttl-tip" style="display:none;">Go duration string. Requires the bucket's own Marker TTL (above) to be set to a non-zero value first, or the server rejects the create with "per-message TTL is disabled". Overridable via <code>msg.markerTTL</code>.</div>
-
-    <div id="value-config">
+  <div id="nats-suite-kv-put-tabs-content">
+    <div id="kv-put-tab-props" style="display:none">
       <div class="form-row">
-        <label for="node-input-valueFrom"><i class="fa fa-arrow-right"></i> Value From</label>
-        <select id="node-input-valueFrom" style="width:70%">
+        <label for="node-input-server"
+          ><i class="fa fa-server"></i> Server</label
+        >
+        <input type="text" id="node-input-server" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-bucket"
+          ><i class="fa fa-database"></i> Bucket</label
+        >
+        <input type="text" id="node-input-bucket" placeholder="my-bucket" />
+      </div>
+      <div class="form-row">
+        <label for="node-input-operation"
+          ><i class="fa fa-cogs"></i> Operation</label
+        >
+        <select id="node-input-operation">
+          <option value="put">Put</option>
+          <option value="create">Create (only if new)</option>
+          <option value="update">Update (only if exists)</option>
+          <option value="delete">Delete key</option>
+          <option value="purge">Purge key</option>
+          <option value="bucket-create">Create bucket</option>
+          <option value="bucket-info">Bucket info</option>
+          <option value="bucket-delete">Delete bucket</option>
+          <option value="bucket-list">List buckets</option>
+        </select>
+      </div>
+      <div class="form-row kv-put-key">
+        <label for="node-input-keyFrom"
+          ><i class="fa fa-arrow-right"></i> Key from</label
+        >
+        <select id="node-input-keyFrom">
+          <option value="config">Configuration</option>
+          <option value="msg">msg.key</option>
+          <option value="topic">msg.topic</option>
+        </select>
+      </div>
+      <div class="form-row kv-put-key" id="key-config-row">
+        <label for="node-input-key"><i class="fa fa-key"></i> Key</label>
+        <input
+          type="text"
+          id="node-input-key"
+          placeholder="config.production.speed"
+        />
+      </div>
+      <div class="form-row kv-put-value">
+        <label for="node-input-valueFrom"
+          ><i class="fa fa-arrow-right"></i> Value from</label
+        >
+        <select id="node-input-valueFrom">
           <option value="payload">msg.payload</option>
           <option value="config">Configuration</option>
           <option value="msg">msg.value</option>
         </select>
       </div>
-      <div class="form-row" id="value-config-row" style="display:none;">
-        <label for="node-input-value"><i class="fa fa-code"></i> Static Value</label>
-        <input type="text" id="node-input-value" placeholder="100" style="width:70%">
+      <div class="form-row kv-put-value" id="value-config-row">
+        <label for="node-input-value"><i class="fa fa-code"></i> Value</label>
+        <input type="text" id="node-input-value" placeholder="100" />
       </div>
       <div class="form-row">
-        <label for="node-input-stringifyJSON"> </label>
-        <label for="node-input-stringifyJSON" style="width:70%">
-          <input type="checkbox" id="node-input-stringifyJSON" style="display:inline-block; width:22px; vertical-align:top;">Auto-Stringify JSON
-        </label>
+        <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name" />
+      </div>
+    </div>
+    <div id="kv-put-tab-adv" style="display:none">
+      <div class="form-row kv-put-none">
+        No advanced options for this operation.
+      </div>
+      <div class="form-row kv-put-value">
+        <input
+          type="checkbox"
+          id="node-input-stringifyJSON"
+          style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+        />
+        <label for="node-input-stringifyJSON" style="width: auto"
+          >Stringify JSON values</label
+        >
+      </div>
+      <div class="form-row kv-put-create">
+        <label for="node-input-createMarkerTTL">Value TTL</label>
+        <input
+          type="text"
+          id="node-input-createMarkerTTL"
+          placeholder="10s / 1m / 1h"
+        />
+      </div>
+      <div class="kv-put-bucket">
+        <div class="form-row">
+          <label for="node-input-description">Description</label>
+          <input type="text" id="node-input-description" />
+        </div>
+        <div class="form-row">
+          <label for="node-input-history">History</label>
+          <input type="number" id="node-input-history" min="1" max="64" />
+        </div>
+        <div class="form-row">
+          <label for="node-input-maxAge">Max age</label>
+          <input
+            type="number"
+            id="node-input-maxAge"
+            min="0"
+            style="width: 100px"
+          />
+          s
+        </div>
+        <div class="form-row">
+          <label for="node-input-maxBytes">Max bytes</label>
+          <input type="number" id="node-input-maxBytes" min="0" />
+        </div>
+        <div class="form-row">
+          <label for="node-input-maxValueSize">Max value</label>
+          <input
+            type="number"
+            id="node-input-maxValueSize"
+            min="0"
+            style="width: 100px"
+          />
+          bytes
+        </div>
+        <div class="form-row">
+          <label for="node-input-storage">Storage</label>
+          <select id="node-input-storage">
+            <option value="file">File</option>
+            <option value="memory">Memory</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="node-input-replicas">Replicas</label>
+          <input type="number" id="node-input-replicas" min="1" />
+        </div>
+        <div class="form-row">
+          <label for="node-input-bucketMarkerTTL">Marker TTL</label>
+          <input
+            type="number"
+            id="node-input-bucketMarkerTTL"
+            min="0"
+            placeholder="0 (off)"
+            style="width: 100px"
+          />
+          ms
+        </div>
+        <div class="form-row">
+          <input
+            type="checkbox"
+            id="node-input-compression"
+            style="margin: 0 5px 0 104px; display: inline-block; width: auto; vertical-align: top;"
+          />
+          <label for="node-input-compression" style="width: auto"
+            >Compression</label
+          >
+        </div>
       </div>
     </div>
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="nats-suite-kv-put">
-  Store, update, or delete values in a NATS JetStream Key-Value bucket.
+Stores, updates or deletes values in a NATS JetStream key-value bucket, and manages buckets.
 
-  ### Operations
+### Inputs
 
-  - `put` - create or update a key
-  - `create` - create only if the key doesn't exist
-  - `update` - update only if the key exists
-  - `delete` - soft delete (preserves history)
-  - `purge` - complete removal with history
-  - `bucket-create` - create a new bucket
-  - `bucket-info` - get bucket information
-  - `bucket-delete` - delete a bucket
-  - `bucket-list` - list all buckets
+: payload (any) : the value to store, when the value comes from the payload
+: key (string) : the key, when the key comes from the message
+: operation (string) : overrides the operation (any value of the Operation list)
+: markerTTL (string) : how long the new value of `create` lives, such as `10s`
 
-  The operation can be overridden dynamically by setting `msg.operation` to any of the values above.
+### Outputs
 
-  ### Marker TTL
+: revision (number) : the new revision number
+: operation (string) : `PUT`, `DEL` or `PURGE`
+: key (string) : the key that was changed
 
-  Two distinct settings, both required together for a per-key marker TTL to work:
+### Details
 
-  - **Bucket Marker TTL** (bucket setting, milliseconds) - enables the feature for the whole bucket. Cannot be disabled once set to a non-zero value.
-  - **Marker TTL** (`create` operation only, Go duration string like `10s`/`1m`/`1h`) - sets how long _this specific key's_ delete marker survives after the key is removed. Requires the bucket setting above to be non-zero, or the server rejects the create. Overridable via `msg.markerTTL`.
+**Operations** `put` creates or updates a key, `create` only if it is new, `update` only if it exists, `delete` keeps the history, `purge` removes all revisions. `bucket-create`, `bucket-info`, `bucket-delete` and `bucket-list` manage buckets.
 
-  ### Outputs
+**Bucket settings** (Advanced tab) show for `bucket-create`. **Marker TTL** of a bucket (the delete marker TTL) (milliseconds) is how long the marker that remains after a value expires is kept. A non-zero value also allows per-key TTLs, and cannot be turned off once set.
+**Value TTL** of `create` is a duration like `10s`, `1m` or `1h`: the new value expires after it. The bucket needs a non-zero Marker TTL, or the server rejects the create ("per-message TTL is disabled"). Server 2.11 or later. [KV TTL](https://docs.nats.io/nats-concepts/jetstream/key-value-store)
 
-  : revision (number) : the new revision number
-  : operation (string) : `"PUT"`, `"DEL"`, or `"PURGE"`
-  : key (string) : the key that was modified
+Debug logging follows the server configuration.
+
+See [NATS key-value store](https://docs.nats.io/nats-concepts/jetstream/key-value-store).
 </script>

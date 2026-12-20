@@ -1,6 +1,6 @@
 {
   "name": "@pauldeng/node-red-contrib-nats-suite",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "A comprehensive Node-RED module for NATS (Core, JetStream, KV, Object Store, Service API) – generic NATS integration for Node-RED.",
   "keywords": [
     "node-red",
@@ -34,19 +34,28 @@
       "nats-suite-stream-consumer": "nodes/nats-suite-stream-consumer.js",
       "nats-suite-kv-get": "nodes/nats-suite-kv-get.js",
       "nats-suite-kv-put": "nodes/nats-suite-kv-put.js",
-      "nats-suite-server-manager": "nodes/nats-suite-server-manager.js",
       "nats-suite-object-get": "nodes/nats-suite-object-get.js",
       "nats-suite-object-put": "nodes/nats-suite-object-put.js",
       "nats-suite-service": "nodes/nats-suite-service.js"
     }
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
-    "test:watch": "node --test --watch --test-concurrency=1 \"test/**/*.test.js\"",
+    "test": "npm run test:runtime",
+    "test:runtime": "node --test --test-concurrency=1 \"test/runtime/**/*.test.js\"",
+    "coverage": "c8 npm run test:runtime",
+    "test:ui": "PW_JUNIT=results/ui-full.xml playwright test",
+    "test:ui:smoke": "PW_JUNIT=results/ui-smoke.xml playwright test smoke",
+    "dev": "node scripts/dev.js",
+    "test:watch": "node --test --watch --test-concurrency=1 \"test/runtime/**/*.test.js\"",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "lint:md": "markdownlint-cli2",
+    "check:docs": "node scripts/check-docs.js",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:ci": "rm -rf results && mkdir -p results && c8 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.15.4.xml \"test/runtime/**/*.test.js\" && NATS_IMAGE=nats:2.14.11@sha256:58d48332a141c3659b2fae4aa1497ef6723cd7f106c6fe66635e9f79f142d85d node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.14.11.xml \"test/runtime/**/*.test.js\" && npm run test:ui:smoke && node scripts/check-required-cases.js",
+    "test:local": "rm -rf results && mkdir -p results && LOCAL_TIER=1 c8 node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.15.4.xml \"test/runtime/**/*.test.js\" && LOCAL_TIER=1 NATS_IMAGE=nats:2.14.11@sha256:58d48332a141c3659b2fae4aa1497ef6723cd7f106c6fe66635e9f79f142d85d node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/nats-2.14.11.xml \"test/runtime/**/*.test.js\" && npm run test:ui:smoke && npm run test:ui && node scripts/check-required-cases.js",
+    "validate": "npx --yes node-red-dev validate"
   },
   "author": {
     "name": "Paul Deng",
@@ -63,15 +72,15 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@nats-io/jetstream": "3.4.0",
-    "@nats-io/kv": "3.4.0",
-    "@nats-io/nats-core": "3.4.0",
-    "@nats-io/obj": "3.4.0",
-    "@nats-io/services": "3.4.0",
-    "@nats-io/transport-node": "3.4.0"
+    "@nats-io/jetstream": "3.5.0",
+    "@nats-io/kv": "3.5.0",
+    "@nats-io/nats-core": "3.5.0",
+    "@nats-io/obj": "3.5.0",
+    "@nats-io/services": "3.5.0",
+    "@nats-io/transport-node": "3.5.0"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=24"
   },
   "repository": {
     "type": "git",
@@ -83,9 +92,13 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.8.1",
-    "eslint-config-prettier": "^10.1.8",
-    "globals": "^17.11.0",
-    "prettier": "^3.9.6"
+    "@playwright/test": "1.66.1",
+    "c8": "12.0.0",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "globals": "17.15.0",
+    "markdownlint-cli2": "0.25.0",
+    "node-red": "5.0.12",
+    "prettier": "3.10.3"
   }
 }

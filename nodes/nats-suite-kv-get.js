@@ -2,9 +2,15 @@
 
 const { Kvm } = require('@nats-io/kv');
 const { resolveServer } = require('../lib/connect');
-const { attachStatus } = require('../lib/status');
+const { attachStatus, flash } = require('../lib/status');
+const { openBucket } = require('../lib/bucket');
+const { createWatcher } = require('../lib/watch');
+const { once } = require('../lib/once');
+const { pick } = require('../lib/source');
 
+// eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
 module.exports = function (RED) {
+  // eslint-disable-next-line max-lines-per-function -- node constructor (exempt from the length limit)
   function NatsKvGetNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -13,439 +19,221 @@ module.exports = function (RED) {
     if (!this.serverConfig) return;
 
     this.bucket = config.bucket || '';
-    this.description = config.description || '';
-    this.history = parseInt(config.history) || 10;
-    this.maxAge = parseInt(config.maxAge) || 0;
-    this.maxBytes = parseInt(config.maxBytes) || 0;
-    this.maxValueSize = parseInt(config.maxValueSize) || 0;
-    this.compression = !!config.compression;
-    this.replicas = parseInt(config.replicas) || 1;
-    this.storage = config.storage || 'file';
 
-    let kvStore = null;
-    let watcher = null;
-    let watchTask = null;
     let watchSetupTask = null;
-    let pendingWatchStart = null;
-    let isWatching = false;
-    let statusTimer = null;
-    let closing = false;
-    const isDebug = config.debug || this.serverConfig.debug || false;
+    const CONNECTED = { fill: 'green', shape: 'dot', text: 'connected' };
+
+    // An existing bucket only: a missing one is BUCKET_NOT_FOUND.
+    const getKVBucket = once(async () =>
+      openBucket(new Kvm(await node.serverConfig.getConnection()), node.bucket)
+    );
+
+    const parseValue = value => {
+      if (!config.parseJSON || typeof value !== 'string') return value;
+      try {
+        return JSON.parse(value);
+      } catch {
+        return value;
+      }
+    };
+
+    const iso = created => (created ? new Date(created).toISOString() : null);
+
+    const watchOptions = () => {
+      const opts = {};
+      if (config.watchPattern) {
+        // A comma-separated pattern is a multi-key watch (server 2.10+).
+        const keys = config.watchPattern
+          .split(',')
+          .map(k => k.trim())
+          .filter(Boolean);
+        opts.key = keys.length > 1 ? keys : keys[0];
+      }
+      if (config.ignoreDeletes) opts.ignoreDeletes = true;
+      if (config.watchHeadersOnly) opts.headers_only = true;
+      if (config.watchInclude) opts.include = config.watchInclude;
+      if (config.watchResumeFromRevision) {
+        opts.resumeFromRevision = parseInt(config.watchResumeFromRevision, 10);
+      }
+      return opts;
+    };
+
+    // With headers_only entry.value is an empty buffer while entry.length
+    // still reports the real size: check the buffer, not the metadata.
+    const entryToMsg = entry => ({
+      payload: entry.value?.length > 0 ? parseValue(entry.string()) : null,
+      key: entry.key,
+      operation: entry.operation,
+      revision: entry.revision,
+      length: entry.length,
+      created: iso(entry.created),
+      bucket: node.bucket,
+      _watchEvent: true,
+    });
+
+    const watcher = createWatcher(node, {
+      open: async () => (await getKVBucket()).watch(watchOptions()),
+      toMsg: entryToMsg,
+      label: entry => `${entry.operation}: ${entry.key}`,
+    });
 
     const detachStatus = attachStatus(node, this.serverConfig, {
       connected: () => {
-        if (isWatching) {
+        if (watcher.isWatching()) {
           node.status({ fill: 'green', shape: 'dot', text: 'watching' });
         } else if (config.mode !== 'watch') {
-          node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
+          node.status(CONNECTED);
         }
       },
     });
 
-    // Helper: Get or create KV bucket. Kvm#create() is create-or-open (a
-    // no-op if the bucket already exists), so it replaces the old
-    // try-bare-open-then-create-with-options fallback outright.
-    const getKVBucket = async () => {
-      if (kvStore) return kvStore;
-
-      const nc = await node.serverConfig.getConnection();
-      const createOptions = {
-        history: node.history,
-        ttl: node.maxAge * 1000,
-        max_bytes: node.maxBytes || undefined,
-        maxValueSize: node.maxValueSize || undefined,
-        compression: node.compression,
-        replicas: node.replicas,
-        storage: node.storage === 'memory' ? 'memory' : 'file',
-      };
-
-      Object.keys(createOptions).forEach(key => {
-        if (createOptions[key] === undefined) delete createOptions[key];
+    // nats.js 3.5 throws when a listing is incomplete; give it a stable code.
+    const incomplete = (code, what, err) =>
+      Object.assign(new Error(`KV ${what} incomplete: ${err.message}`), {
+        code,
+        cause: err,
       });
 
-      kvStore = await new Kvm(nc).create(node.bucket, createOptions);
-      return kvStore;
-    };
-
-    // Helper: Parse value if JSON
-    const parseValue = value => {
-      if (!config.parseJSON) return value;
-
-      if (typeof value === 'string') {
-        try {
-          return JSON.parse(value);
-        } catch {
-          // Not JSON, return as-is
-          return value;
+    // The last `limit` revisions of a key, oldest first. nats.js delivers the
+    // oldest first; only the last `limit` are kept while iterating.
+    const readHistory = async (kv, key) => {
+      const limit = parseInt(config.historyLimit) || 1;
+      const history = [];
+      try {
+        for await (const h of await kv.history({ key })) {
+          history.push({
+            revision: h.revision,
+            value: parseValue(h.string()),
+            created: iso(h.created),
+            operation: h.operation,
+          });
+          // Trim in batches: linear time, at most 2 x limit entries held.
+          if (history.length >= 2 * limit) history.splice(0, limit);
         }
+      } catch (err) {
+        throw incomplete('KV_HISTORY_INCOMPLETE', 'history', err);
       }
-      return value;
+      return history.slice(-limit);
     };
 
-    // Helper: Get single key
     const getValue = async key => {
       const kv = await getKVBucket();
       const entry = await kv.get(key);
-
-      if (!entry) {
-        return null;
-      }
-
-      const value = entry.string();
-      const parsedValue = parseValue(value);
+      if (!entry) return null;
 
       const result = {
-        payload: parsedValue,
-        key: key,
+        payload: parseValue(entry.string()),
+        key,
         operation: 'GET',
         revision: entry.revision,
-        created: entry.created ? new Date(entry.created).toISOString() : null,
+        created: iso(entry.created),
         bucket: node.bucket,
       };
-
-      // Include history if requested
-      if (config.includeHistory) {
-        try {
-          const limit = parseInt(config.historyLimit) || 1;
-
-          if (isDebug) {
-            node.log(
-              `[KV GET] History - config.historyLimit: ${JSON.stringify(config.historyLimit)} (type: ${typeof config.historyLimit}), parsed limit: ${limit}`
-            );
-          }
-
-          const history = await kv.history({ key });
-          const historyArray = [];
-
-          for await (const h of history) {
-            if (isDebug) {
-              node.log(
-                `[KV GET] History entry #${historyArray.length + 1} - revision: ${h.revision}, operation: ${h.operation}, key: ${h.key}`
-              );
-            }
-            historyArray.push({
-              revision: h.revision,
-              value: parseValue(h.string()),
-              created: h.created ? new Date(h.created).toISOString() : null,
-              operation: h.operation,
-            });
-            if (limit > 0 && historyArray.length >= limit) {
-              break;
-            }
-          }
-
-          if (isDebug) {
-            node.log(
-              `[KV GET] History collected ${historyArray.length} entries (limit was ${limit})`
-            );
-          }
-
-          result._history = historyArray;
-        } catch (histErr) {
-          node.warn(`Failed to get history: ${histErr.message}`);
-        }
-      }
-
+      if (config.includeHistory) result._history = await readHistory(kv, key);
       return result;
     };
 
-    // Helper: List all keys
     const listKeys = async () => {
       const kv = await getKVBucket();
-      const keys = await kv.keys();
-      const keyArray = [];
-
-      for await (const key of keys) {
-        keyArray.push(key);
+      const keys = [];
+      try {
+        for await (const key of await kv.keys()) keys.push(key);
+      } catch (err) {
+        throw incomplete('KV_KEYS_INCOMPLETE', 'keys', err);
       }
-
       return {
-        payload: keyArray,
+        payload: keys,
         operation: 'LIST',
         bucket: node.bucket,
-        count: keyArray.length,
+        count: keys.length,
       };
     };
 
-    // Helper: Start watching keys
-    const startWatch = () => {
-      if (isWatching) return Promise.resolve();
-      if (pendingWatchStart) return pendingWatchStart;
+    const doGet = async (msg, send) => {
+      const key = pick(config.keyFrom, msg, config, { config: 'key' });
+      if (!key) throw new Error('No key specified');
 
-      pendingWatchStart = (async () => {
-        try {
-          const kv = await getKVBucket();
-
-          // Determine watch options
-          const watchOptions = {};
-          if (config.watchPattern) {
-            // A comma-separated pattern becomes a real multi-key watch (server
-            // 2.10+); a single pattern keeps working exactly as before.
-            const keys = config.watchPattern
-              .split(',')
-              .map(k => k.trim())
-              .filter(Boolean);
-            watchOptions.key = keys.length > 1 ? keys : keys[0];
-          }
-
-          if (config.ignoreDeletes) {
-            watchOptions.ignoreDeletes = true;
-          }
-
-          if (config.watchHeadersOnly) {
-            watchOptions.headers_only = true;
-          }
-
-          if (config.watchInclude) {
-            watchOptions.include = config.watchInclude;
-          }
-
-          if (config.watchResumeFromRevision) {
-            watchOptions.resumeFromRevision = parseInt(
-              config.watchResumeFromRevision,
-              10
-            );
-          }
-
-          watcher = await kv.watch(watchOptions);
-          if (closing) {
-            await watcher.stop();
-            watcher = null;
-            return;
-          }
-          const activeWatcher = watcher;
-          isWatching = true;
-
-          node.status({ fill: 'green', shape: 'dot', text: 'watching' });
-          if (isDebug)
-            node.log(
-              `[KV GET] Started watching: ${config.watchPattern || '*'}`
-            );
-
-          // Process watch events
-          const consumeWatch = async () => {
-            try {
-              for await (const entry of activeWatcher) {
-                if (!isWatching) break;
-
-                // With headers_only, entry.value is a truthy-but-empty Buffer -
-                // entry.value.length (the real buffer) is 0 even though
-                // entry.length (metadata) still reports the real byte count.
-                // Check the buffer itself, not the metadata field, or
-                // entry.string() returns '' instead of "we stripped this".
-                const value =
-                  entry.value && entry.value.length > 0 ? entry.string() : null;
-                const parsedValue = value !== null ? parseValue(value) : null;
-
-                const msg = {
-                  payload: parsedValue,
-                  key: entry.key,
-                  operation: entry.operation,
-                  revision: entry.revision,
-                  length: entry.length,
-                  created: entry.created
-                    ? new Date(entry.created).toISOString()
-                    : null,
-                  bucket: node.bucket,
-                  _watchEvent: true,
-                };
-
-                node.send(msg);
-
-                node.status({
-                  fill: 'blue',
-                  shape: 'dot',
-                  text: `${entry.operation}: ${entry.key}`,
-                });
-
-                // Reset status after 1 second
-                if (statusTimer) clearTimeout(statusTimer);
-                statusTimer = setTimeout(() => {
-                  statusTimer = null;
-                  if (isWatching) {
-                    node.status({
-                      fill: 'green',
-                      shape: 'dot',
-                      text: 'watching',
-                    });
-                  }
-                }, 1000);
-              }
-            } catch (err) {
-              isWatching = false;
-              watcher = null;
-              watchTask = null;
-              if (statusTimer) {
-                clearTimeout(statusTimer);
-                statusTimer = null;
-              }
-              if (!closing) {
-                node.error(`Watch error: ${err.message}`);
-                node.status({
-                  fill: 'red',
-                  shape: 'ring',
-                  text: 'watch error',
-                });
-              }
-            }
-          };
-          watchTask = consumeWatch();
-        } finally {
-          pendingWatchStart = null;
-        }
-      })();
-
-      return pendingWatchStart;
+      const result = await getValue(key);
+      if (result === null) {
+        Object.assign(msg, {
+          payload: null,
+          key,
+          operation: 'GET',
+          _notFound: true,
+          bucket: node.bucket,
+        });
+        send(msg);
+        flash(
+          node,
+          { fill: 'grey', shape: 'ring', text: 'not found' },
+          1000,
+          CONNECTED
+        );
+        return;
+      }
+      Object.assign(msg, result);
+      send(msg);
+      flash(
+        node,
+        { fill: 'green', shape: 'dot', text: 'retrieved' },
+        1000,
+        CONNECTED
+      );
     };
 
-    // Helper: Stop watching
-    const stopWatch = async () => {
-      if (watcher) {
-        await watcher.stop();
-        await watchTask;
-        if (isDebug) node.log(`[KV GET] Stopped watching`);
-        watcher = null;
-        watchTask = null;
-      }
-      isWatching = false;
+    const doKeys = async (msg, send) => {
+      node.debug(`list keys in ${node.bucket}`);
+      const result = await listKeys();
+      Object.assign(msg, result);
+      send(msg);
+      flash(
+        node,
+        { fill: 'green', shape: 'dot', text: `${result.count} keys` },
+        1000,
+        CONNECTED
+      );
     };
 
     // Register with connection pool
     this.serverConfig.registerConnectionUser(node.id);
 
-    // Initialize based on mode
     if (config.mode === 'watch') {
-      // Start watching immediately
-      const initializeWatch = async () => {
+      watchSetupTask = (async () => {
         try {
-          await startWatch();
+          await watcher.start();
         } catch (err) {
           node.error(`Failed to start watch: ${err.message}`);
           node.status({ fill: 'red', shape: 'ring', text: 'watch failed' });
         }
-      };
-      watchSetupTask = initializeWatch();
-    } else {
-      node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
+      })();
     }
 
-    // Input handler
     node.on('input', async function (msg, send, done) {
       try {
-        // Determine operation mode - msg.operation takes precedence
+        // msg.operation takes precedence over the configured mode
         const mode = msg.operation || config.mode;
-
-        if (mode === 'get') {
-          // Determine key
-          let key;
-          if (config.keyFrom === 'config') {
-            key = config.key;
-          } else if (config.keyFrom === 'msg') {
-            key = msg.key;
-          } else if (config.keyFrom === 'payload') {
-            key = msg.payload;
-          } else if (config.keyFrom === 'topic') {
-            key = msg.topic;
-          }
-
-          if (!key) {
-            done(new Error('No key specified'));
-            return;
-          }
-
-          if (isDebug) {
-            node.log(
-              `[KV GET] GET operation - Key: ${key}, Bucket: ${node.bucket}`
-            );
-          }
-
-          const result = await getValue(key);
-
-          if (result === null) {
-            if (isDebug) {
-              node.log(`[KV GET] Key not found: ${key}`);
-            }
-            msg.payload = null;
-            msg.key = key;
-            msg.operation = 'GET';
-            msg._notFound = true;
-            msg.bucket = node.bucket;
-            send(msg);
-            node.status({ fill: 'grey', shape: 'ring', text: 'not found' });
-          } else {
-            if (isDebug) {
-              node.log(
-                `[KV GET] GET successful - Key: ${key}, Revision: ${result.revision || 'unknown'}`
-              );
-            }
-            // Merge result into msg
-            Object.assign(msg, result);
-            send(msg);
-            node.status({ fill: 'green', shape: 'dot', text: 'retrieved' });
-          }
-
-          // Reset status
-          if (statusTimer) clearTimeout(statusTimer);
-          statusTimer = setTimeout(() => {
-            statusTimer = null;
-            node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
-          }, 1000);
-          done();
-        } else if (mode === 'keys' || mode === 'list') {
-          if (isDebug) {
-            node.log(`[KV GET] LIST operation - Bucket: ${node.bucket}`);
-          }
-
-          const result = await listKeys();
-
-          if (isDebug) {
-            node.log(`[KV GET] LIST successful - Found ${result.count} keys`);
-          }
-
-          Object.assign(msg, result);
-          send(msg);
-          node.status({
-            fill: 'green',
-            shape: 'dot',
-            text: `${result.count} keys`,
-          });
-
-          if (statusTimer) clearTimeout(statusTimer);
-          statusTimer = setTimeout(() => {
-            statusTimer = null;
-            node.status({ fill: 'yellow', shape: 'ring', text: 'ready' });
-          }, 1000);
-          done();
-        } else if (mode === 'watch') {
-          // Watch mode doesn't use input, but we can trigger a re-watch
-          if (!isWatching) {
-            await startWatch();
-          }
-          done();
-        } else {
-          done(new Error(`Unknown operation: ${mode}`));
-          return;
-        }
+        if (mode === 'get') await doGet(msg, send);
+        else if (mode === 'keys' || mode === 'list') await doKeys(msg, send);
+        else if (mode === 'watch') await watcher.start();
+        else throw new Error(`Unknown operation: ${mode}`);
+        done();
       } catch (err) {
         node.status({ fill: 'red', shape: 'ring', text: 'error' });
         done(err);
       }
     });
 
-    // Cleanup on close
     node.on('close', async function (done) {
       let closeError;
       try {
-        closing = true;
         detachStatus();
-        if (statusTimer) clearTimeout(statusTimer);
-        if (watchSetupTask) await watchSetupTask;
-        await stopWatch();
+        await watchSetupTask;
+        await watcher.close();
       } catch (err) {
         closeError = err;
       } finally {
         this.serverConfig.unregisterConnectionUser(node.id);
-        kvStore = null;
+        getKVBucket.reset();
         node.status({});
         done(closeError);
       }

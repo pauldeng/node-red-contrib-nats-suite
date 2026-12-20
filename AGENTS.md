@@ -1,59 +1,47 @@
 # Agent instructions
 
-node-red-contrib-nats-suite is a Node-RED 5 package of 12 nodes wrapping `@nats-io/*@3.4.0` (Core, JetStream, KV, Object Store, Services).
+This package holds 11 Node-RED nodes that wrap `@nats-io/*`. This file holds only what the code does not show. Versions and floors are in [package.json](package.json). Do not copy them here.
 
-Floors: Node.js `>=22.9.0`, Node-RED `>=5.0.0`, nats-server `>=2.14`. No new runtime dependencies. No backward-compatible fallbacks for missing flow properties — current editor defaults win.
+## Rules and reasons
+
+- Do not push, open a pull request, tag, or publish without the owner's request. A release cannot be undone.
+- Do not commit unless the owner asks. Do not add a `Co-Authored-By` trailer for an agent.
+- Do not add a runtime dependency. Each one adds supply-chain risk. The six `@nats-io/*` packages are enough.
+- Do not add a fallback for a missing flow property. The editor defaults apply to new nodes only.
+- Read the sources before you change a file (see [sources.md](docs/agents/sources.md)). Do not claim a nats.js behavior from memory.
+- Choose the design with less code and fewer options when two designs meet the need.
+- Report and fix only real bugs that a user can meet in normal use. Do not add speculative hardening.
+- Do not mock NATS in a node test. A mock hides the real server behavior.
+- Do not lower a coverage or complexity limit. The limits only go down (complexity) or up (coverage).
+- Do not put credentials or a user name in a URL, a log, or a status. Use Node-RED credentials.
 
 ## Commands
 
 ```bash
-docker compose up -d nats-server nodered
-npm test                          # real stack; node:test --test-concurrency=1
-node --test --test-concurrency=1 test/<file>.test.js   # focused; npm test -- file still runs the glob
-npm run lint
-npm pack --dry-run
+npm run lint                  # eslint (includes the complexity limits)
+npm run format:check          # prettier on code and Markdown
+npm run lint:md               # markdownlint on tracked Markdown
+npm run check:docs            # links, anchors, paths, line limits, help options
+npm test                      # runtime tests (needs Docker)
+node --test --test-concurrency=1 test/runtime/<file>.test.js   # one file
+npm run test:ui:smoke         # editor smoke test (needs Playwright)
+npm run test:ci               # the full CI tier
+npm run coverage              # runtime tests and the c8 gate (.c8rc.json)
+npm pack --dry-run            # check the package files
 ```
 
-After `nodes/*.js` edits: `docker compose restart nodered` before any container test — Node-RED `require()`-caches the module at process start; flow redeploy does not reload it.
+Each test file starts its own Node-RED child. A `nodes/*.js` change needs no restart. After a `nodes/*.html` change in `npm run dev`, reload the editor with `Ctrl+Shift+R`.
 
-After `nodes/*.html` edits: restart `nodered` and hard-reload the editor (`Ctrl+Shift+R`). A plain refresh serves the cached `/nodes` bundle.
+## Read first
 
-## Releasing
-
-The npm name is `@pauldeng/node-red-contrib-nats-suite` (scoped, like `@pauldeng/node-red-contrib-redis`). The unscoped `node-red-contrib-nats-suite` is a different package owned by someone else.
-
-npm cannot attach a trusted publisher until the package exists, so the **first** version is a one-time local publish from a logged-in session (browser 2FA). Do not put an `NPM_TOKEN` in GitHub. After that, every later version publishes only from GitHub Actions over OIDC.
-
-```bash
-npm login
-npm publish --access public
-```
-
-Then on npmjs.com (package → Settings → Trusted publishers → GitHub Actions):
-
-| Field             | Value                         |
-| ----------------- | ----------------------------- |
-| Organization/user | `pauldeng`                    |
-| Repository        | `node-red-contrib-nats-suite` |
-| Workflow filename | `release.yml`                 |
-| Environment       | leave empty                   |
-| Allowed actions   | `npm publish`                 |
-
-Or from a logged-in CLI: `npm trust github @pauldeng/node-red-contrib-nats-suite --file release.yml --repo pauldeng/node-red-contrib-nats-suite --allow-publish`. Renaming `release.yml` invalidates that row — update npmjs.com in the same change.
-
-Later releases:
-
-1. Bump `version` in `package.json` and add a `CHANGELOG.md` entry.
-2. Merge to `main`.
-3. Create a GitHub Release tagged `v<version>` (must match `package.json`). `workflow_dispatch` is recovery only.
-
-Confirm with `npm view @pauldeng/node-red-contrib-nats-suite@<version> dist` — a CI publish has an `attestations` field.
-
-After the first OIDC publish works: npmjs.com → package Settings → Publishing access → require 2FA and disallow tokens. Then add the node on flows.nodered.org (catalogue does not auto-index).
-
-## Read when the task touches that surface
-
-- [Runtime](docs/agents/runtime.md) — `done()`, Catch, close, connect timeout vs events
-- [Testing](docs/agents/testing.md) — real Node-RED + real NATS, what not to mock
-- [Editor](docs/agents/editor.md) — defaults, theme variables, help
-- [NATS client and layout](docs/agents/nats-and-layout.md) — API source of truth, `lib/` vs `nodes/`
+| The task touches            | Read                                                                |
+| --------------------------- | ------------------------------------------------------------------- |
+| Any dependency or API claim | [sources.md](docs/agents/sources.md)                                |
+| `done()`, close, connection | [runtime.md](docs/agents/runtime.md)                                |
+| Connection, `lib/`, errors  | [ARCHITECTURE.md](docs/ARCHITECTURE.md)                             |
+| A test                      | [testing.md](docs/agents/testing.md), [TESTING.md](docs/TESTING.md) |
+| `nodes/*.html`, help        | [editor.md](docs/agents/editor.md)                                  |
+| NATS client, `lib/` layout  | [nats-and-layout.md](docs/agents/nats-and-layout.md)                |
+| A new NATS feature          | [FEATURES.md](docs/FEATURES.md)                                     |
+| A release                   | [RELEASE.md](docs/RELEASE.md)                                       |
+| Performance                 | [PROFILE.md](docs/PROFILE.md)                                       |

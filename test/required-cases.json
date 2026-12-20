@@ -1,0 +1,25 @@
+{
+  "_comment": "Each pair is a deployment (the results/<deployment>.xml JUnit file) and a test name. A missing file, a missing case, a skip, or a failure fails the tier (scripts/check-required-cases.js).",
+  "required": [
+    {
+      "deployment": "nats-2.15.4",
+      "name": "cold start with the broker down, then recovery without redeploy"
+    },
+    {
+      "deployment": "nats-2.15.4",
+      "name": "one outage: every node type leaves green, returns, and delivers"
+    },
+    {
+      "deployment": "nats-2.14.11",
+      "name": "cold start with the broker down, then recovery without redeploy"
+    },
+    {
+      "deployment": "nats-2.14.11",
+      "name": "one outage: every node type leaves green, returns, and delivers"
+    },
+    {
+      "deployment": "ui-smoke",
+      "name": "@smoke import example 01, edit, deploy, inject, read Debug"
+    }
+  ]
+}

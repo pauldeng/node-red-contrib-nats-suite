@@ -1,52 +1,32 @@
 'use strict';
 
-const { TimeoutError, headers: natsHeaders } = require('@nats-io/nats-core');
+const { TimeoutError } = require('@nats-io/nats-core');
 const { resolveServer } = require('../lib/connect');
-const { attachStatus } = require('../lib/status');
+const { fromNats, toNats } = require('../lib/headers');
+const { capInt } = require('../lib/limits');
+const { attachStatus, flash } = require('../lib/status');
+const { checkSubject } = require('../lib/subject');
 
+const CONNECTED = { fill: 'green', shape: 'dot', text: 'connected' };
+
+// eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
 module.exports = function (RED) {
+  // eslint-disable-next-line max-lines-per-function -- node constructor (exempt from the length limit)
   function NatsPublishNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
 
-    const isDebug = !!config.debug;
     const mode = config.mode || 'publish';
     const enableTopicOverride = !!config.enableTopicOverride;
     const requestTimeout = config.requestTimeout || 5000;
-    const requestFallbackToPublish = config.requestFallbackToPublish !== false;
     const enableAutoReply = mode === 'reply' && !!config.enableAutoReply;
 
-    const setStatusRed = () =>
-      node.status({ fill: 'red', shape: 'ring', text: 'disconnected' });
-    const setStatusGreen = () =>
-      node.status({ fill: 'green', shape: 'dot', text: 'connected' });
-
-    let statusRestoreTimer = null;
-
-    setStatusRed();
+    node.status({ fill: 'red', shape: 'ring', text: 'disconnected' });
 
     this.config = resolveServer(RED, node, config);
     if (!this.config) return;
 
-    const detachStatus = attachStatus(node, this.config, {
-      connected: () => {
-        setStatusGreen();
-      },
-      disconnected: statusInfo => {
-        node.status({
-          fill: 'red',
-          shape: 'ring',
-          text: `disconnected (${statusInfo.reconnectAttempts || 0})`,
-        });
-      },
-      connecting: statusInfo => {
-        node.status({
-          fill: 'yellow',
-          shape: 'ring',
-          text: `connecting (${statusInfo.reconnectAttempts || 0})`,
-        });
-      },
-    });
+    const detachStatus = attachStatus(node, this.config, {});
 
     this.config.registerConnectionUser(node.id);
 
@@ -79,298 +59,244 @@ module.exports = function (RED) {
       }
     }
 
+    // Static config headers, parsed once at deploy.
+    let staticHeaders = {};
+    if (config.enableHeaders && config.headers?.trim()) {
+      try {
+        staticHeaders = JSON.parse(config.headers);
+      } catch (err) {
+        node.warn(
+          `[NATS-SUITE PUBLISH] Failed to parse static headers: ${err.message}`
+        );
+      }
+    }
+
     // Merge static config headers with dynamic msg.headers into a NATS MsgHdrs
     function buildHeaders(msg) {
       if (!config.enableHeaders) return undefined;
-      const headersObj = {};
-      if (config.headers && config.headers.trim() !== '') {
-        try {
-          Object.assign(headersObj, JSON.parse(config.headers));
-        } catch (err) {
-          node.warn(
-            `[NATS-SUITE PUBLISH] Failed to parse static headers: ${err.message}`
-          );
-        }
-      }
-      if (msg.headers && typeof msg.headers === 'object') {
-        Object.assign(headersObj, msg.headers);
-      }
-      if (Object.keys(headersObj).length === 0) return undefined;
-      const msgHeaders = natsHeaders();
-      Object.keys(headersObj).forEach(key =>
-        msgHeaders.append(key, String(headersObj[key]))
-      );
-      return msgHeaders;
+      const dynamic =
+        msg.headers && typeof msg.headers === 'object' ? msg.headers : {};
+      return toNats({ ...staticHeaders, ...dynamic });
     }
 
-    // Briefly show a transient status, then fall back to 'connected'
-    function restoreStatusSoon() {
-      if (statusRestoreTimer) clearTimeout(statusRestoreTimer);
-      statusRestoreTimer = setTimeout(() => {
-        statusRestoreTimer = null;
-        if (node.config.connectionStatus === 'connected') setStatusGreen();
-      }, 3000);
+    // Show a transient status, then fall back to 'connected'
+    const flashStatus = status =>
+      flash(
+        node,
+        status,
+        3000,
+        () => node.config.connectionStatus === 'connected' && CONNECTED
+      );
+
+    const fail = (msg, send, error) => {
+      msg.error = error;
+      send(msg);
+      return error;
+    };
+
+    // Shared preamble of both request modes: connected, valid subject, known
+    // format. Returns {subject, payload}, or {error} (already sent) to report.
+    function prepare(msg, send) {
+      if (node.config.connectionStatus !== 'connected') {
+        return {
+          error: fail(msg, send, {
+            message: 'Cannot send request - NATS server is not connected',
+            code: 'NOT_CONNECTED',
+          }),
+        };
+      }
+      const subject = resolveSubject(msg);
+      const invalid = checkSubject(subject);
+      if (invalid) {
+        return {
+          error: fail(msg, send, {
+            message: invalid.message,
+            code: invalid.code,
+          }),
+        };
+      }
+      const payload = encodePayload(msg.payload);
+      if (payload === undefined) {
+        return {
+          error: fail(msg, send, {
+            message: `Unknown data format: ${config.dataformat}. Use 'json', 'string', or 'buffer'`,
+            code: 'UNKNOWN_FORMAT',
+          }),
+        };
+      }
+      return { subject, payload };
     }
+
+    const decode = m => {
+      try {
+        return m.json();
+      } catch {
+        return m.string();
+      }
+    };
 
     // Request-Reply mode (client side): send a request and wait for the reply.
     // Returns null on success, or the error object to report via done(err).
     async function handleRequest(msg, send) {
-      if (node.config.connectionStatus !== 'connected') {
-        msg.error = {
-          message: 'Cannot send request - NATS server is not connected',
-          code: 'NOT_CONNECTED',
-        };
-        send(msg);
-        return msg.error;
-      }
-
-      const subject = resolveSubject(msg);
-      if (!subject) {
-        msg.error = {
-          message:
-            'No subject specified. Set subject in node config' +
-            (enableTopicOverride ? ' or provide msg.topic' : ''),
-          code: 'NO_SUBJECT',
-        };
-        send(msg);
-        return msg.error;
-      }
-
+      const { subject, payload, error } = prepare(msg, send);
+      if (error) return error;
       const natsnc = await node.config.getConnection();
-      const requestPayload = encodePayload(msg.payload);
-      if (requestPayload === undefined) {
-        msg.error = {
-          message: `Unknown data format: ${config.dataformat}. Use 'json', 'string', or 'buffer'`,
-          code: 'UNKNOWN_FORMAT',
-        };
-        send(msg);
-        return msg.error;
-      }
       const startTime = Date.now();
-
-      node.status({ fill: 'blue', shape: 'ring', text: `request: ${subject}` });
+      node.status({ fill: 'blue', shape: 'ring', text: 'requesting' });
 
       try {
-        const response = await natsnc.request(subject, requestPayload, {
+        const response = await natsnc.request(subject, payload, {
           timeout: requestTimeout,
           ...node.config.getTraceOptions(),
         });
         const requestTime = Date.now() - startTime;
-        let responsePayload;
-        try {
-          responsePayload = response.json();
-        } catch {
-          responsePayload = response.string();
-        }
-        msg.payload = responsePayload;
+        msg.payload = decode(response);
         msg.requestTime = requestTime;
         msg.subject = response.subject;
         delete msg.error;
-        node.status({
+        flashStatus({
           fill: 'green',
           shape: 'dot',
           text: `reply: ${requestTime}ms`,
         });
-        restoreStatusSoon();
         send(msg);
         return null;
       } catch (requestErr) {
         const isTimeout = requestErr instanceof TimeoutError;
-
-        if (isTimeout && requestFallbackToPublish) {
-          try {
-            natsnc.publish(subject, requestPayload);
-            msg.fallback = 'publish';
-            msg.fallbackReason = 'request_timeout';
-            delete msg.error;
-            node.status({
-              fill: 'green',
-              shape: 'dot',
-              text: 'fallback publish',
-            });
-            restoreStatusSoon();
-            send(msg);
-            return null;
-          } catch (publishErr) {
-            node.warn(
-              `[NATS-SUITE PUBLISH] Request timeout fallback failed: ${publishErr.message}`
-            );
-          }
-        }
-
-        msg.error = isTimeout
-          ? {
-              message: `Request timeout after ${requestTimeout}ms`,
-              code: 'TIMEOUT',
-            }
-          : {
-              message: requestErr.message || 'Request failed',
-              code: requestErr.code || 'REQUEST_FAILED',
-            };
-        node.status({
+        flashStatus({
           fill: isTimeout ? 'yellow' : 'red',
           shape: 'ring',
-          text: isTimeout ? `timeout: ${requestTimeout}ms` : 'request failed',
+          text: isTimeout ? 'error: timeout' : 'error: request failed',
         });
-        restoreStatusSoon();
-        send(msg);
-        return msg.error;
+        return fail(
+          msg,
+          send,
+          isTimeout
+            ? {
+                message: `Request timeout after ${requestTimeout}ms`,
+                code: 'TIMEOUT',
+              }
+            : {
+                message: requestErr.message || 'Request failed',
+                code: requestErr.isNoResponders?.()
+                  ? 'NO_RESPONDERS'
+                  : requestErr.code || 'REQUEST_FAILED',
+              }
+        );
       }
     }
 
-    // Scatter-gather (client side): send one request, collect every reply
-    // that arrives within the configured window into a single batch. Unlike
-    // handleRequest() above, this never falls back to a plain publish - a
-    // window that collects zero replies is a valid (if unusual) result, not
-    // a failure needing a fallback.
-    async function handleRequestMany(msg, send) {
-      if (node.config.connectionStatus !== 'connected') {
-        msg.error = {
-          message: 'Cannot send request - NATS server is not connected',
-          code: 'NOT_CONNECTED',
-        };
-        send(msg);
-        return msg.error;
-      }
+    // Request Many options: a msg override is capped, the node's own setting
+    // is not. Returns undefined unless the value is positive.
+    const manyInt = (msgVal, cfgVal, cap) => {
+      const v =
+        msgVal !== undefined ? capInt(msgVal, cap) : parseInt(cfgVal, 10);
+      return v > 0 ? v : undefined;
+    };
 
-      const subject = resolveSubject(msg);
-      if (!subject) {
-        msg.error = {
-          message:
-            'No subject specified. Set subject in node config' +
-            (enableTopicOverride ? ' or provide msg.topic' : ''),
-          code: 'NO_SUBJECT',
-        };
-        send(msg);
-        return msg.error;
+    function requestManyOptions(msg, strategy, maxWait) {
+      const opts = { strategy, maxWait, ...node.config.getTraceOptions() };
+      // Verified against a real broker: maxMessages is only honored by the
+      // 'count' strategy; the others ignore it, so only send it there.
+      if (strategy === 'count') {
+        opts.maxMessages = manyInt(
+          msg.requestManyMaxMessages,
+          config.requestManyMaxMessages,
+          10000
+        );
       }
+      // 3.5.0: fail when no first reply arrives in time; stop when quiet for
+      // the other strategies (stall has its own field).
+      const firstTimeout = parseInt(config.requestManyFirstTimeout, 10);
+      if (firstTimeout > 0) opts.timeout = firstTimeout;
+      const quiet = parseInt(config.requestManyQuiet, 10);
+      if (strategy !== 'stall' && quiet > 0) opts.stall = quiet;
+      if (strategy === 'stall') {
+        opts.stall = manyInt(
+          msg.requestManyStall,
+          config.requestManyStall,
+          60000
+        );
+      }
+      return opts;
+    }
+
+    // Scatter-gather (client side): send one request, collect every reply
+    // that arrives within the configured window into a single batch. A
+    // window that collects zero replies is a valid result, not a failure.
+    async function handleRequestMany(msg, send) {
+      const { subject, payload, error } = prepare(msg, send);
+      if (error) return error;
 
       const strategy =
         msg.requestManyStrategy || config.requestManyStrategy || 'timer';
       const maxWait =
-        parseInt(msg.requestManyMaxWait, 10) ||
+        capInt(msg.requestManyMaxWait, 60000) ||
         parseInt(config.requestManyMaxWait, 10) ||
         2000;
       if (!(maxWait > 0)) {
-        msg.error = {
+        return fail(msg, send, {
           message: `Invalid Request Many max wait: ${maxWait}`,
           code: 'INVALID_MAX_WAIT',
-        };
-        send(msg);
-        return msg.error;
-      }
-
-      const requestManyOpts = {
-        strategy,
-        maxWait,
-        ...node.config.getTraceOptions(),
-      };
-
-      // Verified against a real broker: maxMessages is only honored by the
-      // 'count' strategy - 'timer'/'stall'/'sentinel' silently ignore it and
-      // run their own stop condition to completion regardless of its value.
-      // Only send it where it does something.
-      if (strategy === 'count') {
-        const maxMessagesRaw =
-          msg.requestManyMaxMessages !== undefined
-            ? msg.requestManyMaxMessages
-            : config.requestManyMaxMessages;
-        const maxMessages = parseInt(maxMessagesRaw, 10);
-        if (maxMessages > 0) requestManyOpts.maxMessages = maxMessages;
-      }
-
-      if (strategy === 'stall') {
-        const stallRaw =
-          msg.requestManyStall !== undefined
-            ? msg.requestManyStall
-            : config.requestManyStall;
-        const stall = parseInt(stallRaw, 10);
-        if (stall > 0) requestManyOpts.stall = stall;
+        });
       }
 
       const natsnc = await node.config.getConnection();
-      const requestPayload = encodePayload(msg.payload);
-      if (requestPayload === undefined) {
-        msg.error = {
-          message: `Unknown data format: ${config.dataformat}. Use 'json', 'string', or 'buffer'`,
-          code: 'UNKNOWN_FORMAT',
-        };
-        send(msg);
-        return msg.error;
-      }
       const startTime = Date.now();
-
-      node.status({
-        fill: 'blue',
-        shape: 'ring',
-        text: `requestMany: ${subject}`,
-      });
+      node.status({ fill: 'blue', shape: 'ring', text: 'requesting' });
 
       try {
         const iter = await natsnc.requestMany(
           subject,
-          requestPayload,
-          requestManyOpts
+          payload,
+          requestManyOptions(msg, strategy, maxWait)
         );
         const replies = [];
         for await (const m of iter) {
-          let replyPayload;
-          try {
-            replyPayload = m.json();
-          } catch {
-            replyPayload = m.string();
-          }
-          let replyHeaders;
-          if (m.headers) {
-            replyHeaders = {};
-            for (const [key, values] of m.headers) {
-              replyHeaders[key] = values.length === 1 ? values[0] : values;
-            }
-          }
           replies.push({
-            payload: replyPayload,
-            headers: replyHeaders,
+            payload: decode(m),
+            headers: m.headers ? fromNats(m.headers) : undefined,
             subject: m.subject,
           });
         }
-        const elapsed = Date.now() - startTime;
         msg.payload = replies.map(r => r.payload);
         msg.replies = replies;
         msg.replyCount = replies.length;
         delete msg.error;
-        node.status({
+        flashStatus({
           fill: 'green',
           shape: 'dot',
-          text: `${replies.length} replies (${elapsed}ms)`,
+          text: `${replies.length} replies (${Date.now() - startTime}ms)`,
         });
-        restoreStatusSoon();
         send(msg);
         return null;
-      } catch (requestManyErr) {
-        msg.error = {
-          message: requestManyErr.message || 'Request Many failed',
-          code: requestManyErr.code || 'REQUEST_MANY_FAILED',
-        };
-        node.status({ fill: 'red', shape: 'ring', text: 'requestMany failed' });
-        restoreStatusSoon();
-        send(msg);
-        return msg.error;
+      } catch (err) {
+        flashStatus({
+          fill: 'red',
+          shape: 'ring',
+          text: 'error: request failed',
+        });
+        return fail(msg, send, {
+          message: err.message || 'Request Many failed',
+          code:
+            err instanceof TimeoutError
+              ? 'TIMEOUT'
+              : err.code || 'REQUEST_MANY_FAILED',
+        });
       }
     }
 
     node.on('input', async function (msg, send, done) {
       try {
         // Request-Reply mode: full round trip handled separately, then stop
-        if (mode === 'request' && !msg._requestReplyProcessed) {
-          msg._requestReplyProcessed = true;
+        if (mode === 'request') {
           const err = await handleRequest(msg, send);
           done(err);
           return;
         }
 
         // Scatter-gather mode: collect every reply within the window, then stop
-        if (mode === 'requestMany' && !msg._requestManyProcessed) {
-          msg._requestManyProcessed = true;
+        if (mode === 'requestMany') {
           const err = await handleRequestMany(msg, send);
           done(err);
           return;
@@ -380,10 +306,6 @@ module.exports = function (RED) {
         // when the processed response loops back through this same input
         if (enableAutoReply && !msg._autoReplyProcessed) {
           msg._autoReplyProcessed = true;
-          if (isDebug)
-            node.log(
-              '[NATS-SUITE PUBLISH] Auto-reply: forwarded to output, awaiting response message'
-            );
           send(msg);
           done();
           return;
@@ -400,21 +322,10 @@ module.exports = function (RED) {
         }
 
         const subject = resolveSubject(msg);
-        if (!subject) {
-          if (mode === 'reply') {
-            done(
-              new Error(
-                'Reply mode: no reply subject (msg._reply or msg._unsreply) found. Cannot send reply.'
-              )
-            );
-            return;
-          }
-          done(
-            new Error(
-              'No subject specified. Set subject in node config' +
-                (enableTopicOverride ? ' or provide msg.topic' : '')
-            )
-          );
+
+        const invalid = checkSubject(subject);
+        if (invalid) {
+          done(invalid);
           return;
         }
 
@@ -434,7 +345,6 @@ module.exports = function (RED) {
         if (hdrs) publishOptions.headers = hdrs;
 
         natsnc.publish(subject, encoded, publishOptions);
-        if (isDebug) node.log(`[NATS-SUITE PUBLISH] Published to ${subject}`);
 
         send(msg);
         done();
@@ -444,8 +354,6 @@ module.exports = function (RED) {
     });
 
     node.on('close', function (done) {
-      if (statusRestoreTimer) clearTimeout(statusRestoreTimer);
-      statusRestoreTimer = null;
       detachStatus();
       node.config.unregisterConnectionUser(node.id);
       done();

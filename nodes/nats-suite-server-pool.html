@@ -6,83 +6,74 @@
       name: { value: '' },
       server: { value: '', type: 'nats-suite-server', required: true },
       operation: { value: 'get-servers', required: true },
-      reconnectAfterSet: { value: false },
     },
     inputs: 1,
     outputs: 1,
-    icon: 'nats-icon-white.png',
+    icon: 'font-awesome/fa-server',
     align: 'left',
+    inputLabels: 'servers',
+    outputLabels: 'pool',
     label: function () {
       return (
         this.name ||
         `server pool (${this.operation === 'set-servers' ? 'set' : 'get'})`
       );
     },
-    paletteLabel: 'nats server pool',
+    paletteLabel: 'server pool',
     oneditprepare: function () {
-      $('#node-input-operation').on('change', function () {
-        $('#reconnect-row').toggle($(this).val() === 'set-servers');
+      // A 1.0.1 node may lack newer properties: show the default, not an empty select.
+      $.each(this._def.defaults, (k, d) => {
+        const $s = $('#node-input-' + k);
+        if ($s.is('select') && $s.val() === null) $s.val(d.value);
       });
-      $('#node-input-operation').trigger('change');
     },
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-server-pool">
+<script type="text/html" data-template-name="nats-suite-server-pool">
   <div class="form-row">
-    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
-    <input type="text" id="node-input-name" placeholder="Optional display name">
+    <label for="node-input-server"><i class="fa fa-server"></i> Server</label>
+    <input type="text" id="node-input-server" />
   </div>
   <div class="form-row">
-    <label for="node-input-server"><i class="fa fa-server"></i> NATS Server</label>
-    <input type="text" id="node-input-server">
-  </div>
-  <div class="form-row">
-    <label for="node-input-operation"><i class="fa fa-cogs"></i> Operation</label>
+    <label for="node-input-operation"
+      ><i class="fa fa-cogs"></i> Operation</label
+    >
     <select id="node-input-operation" style="width:70%">
-      <option value="get-servers">Get Servers</option>
-      <option value="set-servers">Set Servers</option>
+      <option value="get-servers">Get servers</option>
+      <option value="set-servers">Set servers</option>
     </select>
   </div>
-  <div class="form-row" id="reconnect-row">
-    <label for="node-input-reconnectAfterSet"> </label>
-    <label for="node-input-reconnectAfterSet" style="width:70%">
-      <input type="checkbox" id="node-input-reconnectAfterSet" style="display:inline-block; width:22px; vertical-align:top;">Reconnect Immediately After Set
-    </label>
-  </div>
-  <div class="form-row form-tips">
-    <code>msg.operation</code> overrides the configured operation per-message (<code>get-servers</code> / <code>set-servers</code>).
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Name" />
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="nats-suite-server-pool">
-  Get or replace the shared NATS connection's known server pool (`NatsConnection.getServers()` / `.setServers()`).
+Get or replace the shared NATS connection's known server pool (`NatsConnection.getServers()` / `.setServers()`).
 
-  ### Operations
+### Operations
 
-  - `get-servers` - returns the connection's current server pool.
-  - `set-servers` - replaces the pool with a new list of `host:port` entries.
+- `get-servers` - returns the connection's current server pool.
+- `set-servers` - replaces the pool with a new list of `host:port` entries. An entry with user info (`user:pass@` or `token@`) rejects the whole list and the pool stays as it was (`msg.error.code` is `URL_HAS_CREDENTIALS`). Put credentials in the server config node.
 
-  The operation can be overridden per-message via `msg.operation`.
+The operation can be overridden per-message via `msg.operation`.
 
-  ### Important: `set-servers` does not move the live connection by itself
+### What `set-servers` does to the live connection
 
-  Per the NATS client's own contract, `setServers()` only replaces the pool used
-  for _future_ reconnect attempts - it does not drop the current connection or
-  affect in-flight subscriptions/requests. To actually switch onto the new pool
-  immediately, enable **Reconnect Immediately After Set** (or send
-  `msg.reconnectAfterSet: true`), which forces a reconnect. Forcing a reconnect
-  rejects any requests currently in flight on this connection.
+- The new list does not contain the current server: the NATS client moves the connection to a server in the new list by itself. Requests in flight on the connection are rejected.
+- The new list still contains the current server: the connection stays. Requests in flight continue.
 
-  ### Inputs
+### Inputs
 
-  For `set-servers`:
+For `set-servers`:
 
-  : payload (string[]) : non-empty array of `host:port` strings to replace the pool with
-  : reconnectAfterSet (boolean, optional) : overrides the configured reconnect-after-set toggle for this message
+: payload (string[]) : non-empty array of `host` and `port` strings to replace the pool with
 
-  ### Outputs
+### Outputs
 
-  : payload (string[]) : the resulting server pool, as plain `host:port` strings
-  : servers (object[]) : the full server pool with diagnostics (`hostname`, `port`, `listen`, `gossiped`, `reconnects`, `lastConnect`, `didConnect`)
+: payload (string[]) : the resulting server pool, as plain `host` and `port` strings
+: servers (object[]) : the full server pool with diagnostics (`hostname`, `port`, `listen`, `gossiped`, `reconnects`, `lastConnect`, `didConnect`)
 </script>

@@ -1,11 +1,13 @@
 # Testing
 
-Drive nodes through the real Node-RED container (`nodered/node-red:5.0.0`, host port 1885, repo mounted at `/data/node_modules/node-red-contrib-nats-suite`) and real `nats:latest`. No `node-red-node-test-helper`, no in-process runtime, no NATS mocks.
+Drive each node through a real Node-RED child process (`test/helpers/node-red.js`) and a real pinned NATS container (`test/helpers/nats.js`). Do not use `node-red-node-test-helper`, an in-process runtime, or a NATS mock.
 
-Pure helpers in `lib/` may use host-side `node:test` with fakes (`test/lib.test.js`) — they must not claim to prove a node contract.
+A pure helper in `lib/` can use host-side `node:test` with fakes (`test/runtime/lib.test.js`). Such a test does not prove a node contract.
 
-Register `waitForStatus` / `waitForDebug` **before** `deployFlow` / `triggerInject`. `waitForDebug` has no replay buffer; the first matching event wins.
+Register `waitForStatus` and `waitForDebug` before `deploy` and before `inject`. `waitForDebug` has no replay buffer. The first matching event wins.
 
-`npm test` always expands `test/**/*.test.js`. A focused run is `node --test --test-concurrency=1 test/<file>.test.js`.
+Wait for a real signal when one exists. Use a timeout only when the signal can never come (a dead broker, a request with no reply).
 
-`.html` changes: parse defaults vs `node-input-*` ids (see `test/promotion.test.js`, `test/editor-theme-*.test.js`); inspect both themes after a hard reload. DOM assertions are not visual proof.
+A test that finds a real bug must fail before the fix. Keep the failure text for the commit body.
+
+[TESTING.md](../TESTING.md) has the tiers, the commands, the gates, and the steps to add a test.

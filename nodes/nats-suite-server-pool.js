@@ -1,6 +1,6 @@
 'use strict';
 
-const { resolveServer } = require('../lib/connect');
+const { resolveServer, hasUserInfo } = require('../lib/connect');
 const { attachStatus } = require('../lib/status');
 
 module.exports = function (RED) {
@@ -12,7 +12,6 @@ module.exports = function (RED) {
     if (!this.config) return;
 
     const operation = config.operation || 'get-servers';
-    const reconnectAfterSet = !!config.reconnectAfterSet;
 
     const detachStatus = attachStatus(node, this.config);
     this.config.registerConnectionUser(node.id);
@@ -25,7 +24,7 @@ module.exports = function (RED) {
       msg.servers = servers;
     }
 
-    node.on('input', async function (msg, send, done) {
+    node.on('input', function (msg, send, done) {
       try {
         if (node.config.connectionStatus !== 'connected') {
           done({
@@ -61,26 +60,25 @@ module.exports = function (RED) {
             return;
           }
 
+          // The client keeps each URL as given and msg.servers shows it, so a
+          // credential in one entry would leak. One bad entry rejects the list.
+          if (list.some(hasUserInfo)) {
+            done(
+              Object.assign(
+                new Error(
+                  'set-servers: an entry has user info (user:pass@ or token@). Use the server config credentials; the pool is unchanged.'
+                ),
+                { code: 'URL_HAS_CREDENTIALS' }
+              )
+            );
+            return;
+          }
+
           try {
             node.config.setServers(list);
           } catch (err) {
             done(new Error(`set-servers failed: ${err.message}`));
             return;
-          }
-
-          const shouldReconnect =
-            msg.reconnectAfterSet !== undefined
-              ? !!msg.reconnectAfterSet
-              : reconnectAfterSet;
-          if (shouldReconnect) {
-            try {
-              await node.config.reconnect();
-            } catch (err) {
-              done(
-                new Error(`reconnect after set-servers failed: ${err.message}`)
-              );
-              return;
-            }
           }
 
           emitCurrentPool(msg);

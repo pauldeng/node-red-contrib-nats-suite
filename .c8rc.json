@@ -1,0 +1,9 @@
+{
+  "include": ["nodes/**", "lib/**"],
+  "all": true,
+  "check-coverage": true,
+  "lines": 90,
+  "branches": 80,
+  "functions": 90,
+  "reporter": ["text-summary", "text"]
+}

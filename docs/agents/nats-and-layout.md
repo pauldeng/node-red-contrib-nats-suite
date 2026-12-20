@@ -1,9 +1,9 @@
 # NATS client and layout
 
-API ground truth is the installed `.d.ts` under `node_modules/@nats-io/*/lib/`. Do not cite nats.js `migration.md` for anything past v3.0.0.
+The installed `.d.ts` files under `node_modules/@nats-io/*/lib/` are the API ground truth. Confirm each signature there before you write a call site. Do not cite `migration.md` of nats.js for anything after v3.0.0.
 
-Confirm signatures before writing call sites. Prefer the client's native operation (create-or-open, native reconnect, `requestMany`) over a wrapper.
+Use the native client operation (create-or-open, native reconnect, `requestMany`) instead of a wrapper. A wrapper hides the client behavior that the tests prove.
 
-Do not add `@synadia-io/orbit.js`. Fast Ingest, stream-as-counter, and real push-consumer delivery are out of scope. Stream mirrors/sources/republish stay `msg.payload` passthrough only — no editor UI unless asked.
+Support a new NATS feature in the node of its area. Add a node only if no node fits. Each feature needs a minimum server version in its help, a test on a real server, and a row in [FEATURES.md](../FEATURES.md). Do not add admin-only server APIs that nats.js does not expose. Do not add push consumers.
 
-`lib/` holds shared helpers (`connect`, `status`, `payload`, `duration`). Node files in `nodes/` own one type each. Do not add an abstraction with one implementation, a config for a value that never changes, or a second copy of a helper that already lives in `lib/`.
+`lib/` holds the helpers that more than one node uses. [ARCHITECTURE.md](../ARCHITECTURE.md) lists them. A node file in `nodes/` owns one node type. Do not add an abstraction with one implementation. Do not add a setting for a value that never changes. Do not copy a helper that already lives in `lib/`.

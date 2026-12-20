@@ -5,319 +5,137 @@
     defaults: {
       name: { value: '' },
       server: { value: '', type: 'nats-suite-server' },
-      debug: { value: false },
       dataformat: { value: 'auto', required: true },
-      datapointid: { value: '', required: false },
+      datapointid: {
+        value: '',
+        // The subject is required in static mode only.
+        validate: function (v) {
+          const mode = $('#node-input-subscriptionMode').length
+            ? $('#node-input-subscriptionMode').val()
+            : this.subscriptionMode;
+          return (mode || 'static') !== 'static' || !!(v && v.trim());
+        },
+      },
       subscriptionMode: { value: 'static' },
-      queueGroup: { value: '', required: false },
+      queueGroup: { value: '' },
     },
     inputs: 0,
     outputs: 1,
-    icon: 'nats-icon-white.png',
-    align: 'left',
+    icon: 'font-awesome/fa-rss',
+    inputLabels: 'subject',
+    outputLabels: 'message',
     label: function () {
-      return this.name || 'nats subscribe';
+      return (
+        this.name ||
+        (this.datapointid
+          ? 'nats subscribe ' + this.datapointid
+          : 'nats subscribe')
+      );
     },
     paletteLabel: 'nats subscribe',
     oneditprepare: function () {
-      // Collapsible sections
-      $('.nats-section-header').on('click', function () {
-        const $header = $(this);
-        const $content = $header.next('.nats-section-content');
-        const $icon = $header.find('.nats-section-toggle');
-        $content.slideToggle(200);
-        $icon.toggleClass('fa-chevron-down fa-chevron-right');
-        $header.toggleClass('collapsed');
+      // A 1.0.1 node may lack newer properties: show the default, not an empty select.
+      $.each(this._def.defaults, (k, d) => {
+        const $s = $('#node-input-' + k);
+        if ($s.is('select') && $s.val() === null) $s.val(d.value);
       });
+      // A 1.0.1 node has no subscriptionMode: the runtime default is static.
+      const $mode = $('#node-input-subscriptionMode');
+      if (!$mode.val()) $mode.val('static');
+      if (!$('#node-input-dataformat').val()) {
+        $('#node-input-dataformat').val('auto');
+      }
 
-      // Subscription mode handler
-      $('#node-input-subscriptionMode').on('change', function () {
-        const mode = $(this).val();
-        if (mode === 'static') {
-          $('#nats-subject-row').slideDown(200);
-        } else {
-          $('#nats-subject-row').slideUp(200);
-        }
+      $mode.on('change', function () {
+        $('#nats-subject-row').toggle($(this).val() === 'static');
+        $('#node-input-datapointid').trigger('change'); // refresh the red outline
       });
-
-      // Trigger initial state
-      $('#node-input-subscriptionMode').trigger('change');
+      $mode.trigger('change');
+      $('#node-input-datapointid').trigger('change');
     },
     oneditsave: function () {
-      const mode = $('#node-input-subscriptionMode').val();
-
-      // Set the number of inputs based on the subscription mode
-      if (mode === 'static') {
-        this.inputs = 0;
-      } else {
-        this.inputs = 1;
-      }
-
-      // Validate subject is required in static mode
-      if (mode === 'static') {
-        const subject = $('#node-input-datapointid').val();
-        if (!subject || subject.trim().length === 0) {
-          RED.notify.error('NATS Subject is required in Static mode');
-          return false;
-        }
-      }
-      return true;
+      // Dynamic mode takes the subject from input messages.
+      this.inputs =
+        $('#node-input-subscriptionMode').val() === 'static' ? 0 : 1;
     },
   });
 </script>
 
-<script type="text/x-red" data-template-name="nats-suite-subscribe">
-  <style>
-    .nats-subscribe-config {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-    .nats-section {
-      background: var(--red-ui-form-background);
-      border: 1px solid var(--red-ui-form-input-border-color);
-      border-radius: 8px;
-      margin-bottom: 12px;
-      overflow: hidden;
-    }
-    .nats-section-header {
-      background: var(--red-ui-secondary-background);
-      padding: 10px 14px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--red-ui-form-input-border-color);
-      user-select: none;
-    }
-    .nats-section-header.collapsed { border-bottom: none; }
-    .nats-section-title {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 600;
-      font-size: 13px;
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-section-title i {
-      width: 18px;
-      text-align: center;
-      font-size: 14px;
-    }
-    .nats-section-toggle {
-      color: var(--red-ui-secondary-text-color);
-      font-size: 11px;
-      transition: transform 0.2s ease;
-    }
-    .nats-section-content { padding: 14px; }
-    .nats-form-row { margin-bottom: 12px; }
-    .nats-form-row:last-child { margin-bottom: 0; }
-    .nats-form-row label {
-      display: block;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--red-ui-form-text-color);
-      margin-bottom: 5px;
-    }
-    .nats-form-row label i {
-      margin-right: 6px;
-      width: 14px;
-      text-align: center;
-    }
-    .nats-form-row input[type="text"],
-    .nats-form-row select {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid var(--red-ui-form-input-border-color);
-      border-radius: 6px;
-      font-size: 13px;
-      background: var(--red-ui-form-input-background);
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-form-row input:focus,
-    .nats-form-row select:focus {
-      border-color: var(--red-ui-form-input-focus-color);
-      outline: none;
-    }
-
-    .nats-checkbox-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 0;
-    }
-
-    .nats-checkbox-row input[type="checkbox"] {
-      width: 16px;
-      height: 16px;
-      cursor: pointer;
-    }
-
-    .nats-checkbox-row label {
-      margin: 0;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--red-ui-form-text-color);
-      cursor: pointer;
-    }
-
-    .nats-checkbox-row label i {
-      margin-right: 8px;
-    }
-    .nats-badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      border: 1px solid;
-    }
-    .nats-badge-dynamic {
-      border-color: var(--red-ui-border-color-success);
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-badge-required {
-      border-color: var(--red-ui-border-color-error);
-      color: var(--red-ui-form-text-color);
-    }
-    .nats-badge-optional {
-      border-color: var(--red-ui-form-input-border-color);
-      color: var(--red-ui-secondary-text-color);
-    }
-  </style>
-
-  <div class="nats-subscribe-config">
-
-    <!-- Basic Configuration -->
-    <div class="nats-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-cog"></i>
-          <span>Basic Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
-      </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-tag"></i>Name</label>
-          <input type="text" id="node-input-name" placeholder="Optional display name">
-        </div>
-
-        <div class="nats-form-row">
-          <label><i class="fa fa-server"></i>NATS Server</label>
-          <input type="text" id="node-input-server">
-        </div>
-       <div class="nats-checkbox-row">
-          <input type="checkbox" id="node-input-debug">
-          <label for="node-input-debug"><i class="fa fa-bug"></i>Enable Debug Logging</label>
-        </div>
-      </div>
-    </div>
-
-    <!-- Subscription Configuration -->
-    <div class="nats-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-rss"></i>
-          <span>Subscription Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
-      </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-exchange"></i>Subscription Mode</label>
-          <select id="node-input-subscriptionMode">
-            <option value="static">Static (configured subject)</option>
-            <option value="dynamic">Dynamic (via msg.topic/msg.subject)</option>
-          </select>
-          <div class="form-tips">
-            Static: Uses configured subject | Dynamic: Can be changed via input messages
-          </div>
-        </div>
-
-        <div class="nats-form-row" id="nats-subject-row">
-          <label><i class="fa fa-envelope"></i>NATS Subject <span class="nats-badge nats-badge-required">required</span></label>
-          <input type="text" id="node-input-datapointid" placeholder="e.g. sensor.temperature or events.>">
-          <div class="form-tips">
-            Wildcards: <code>*</code> (single level), <code>&gt;</code> (multi-level)
-          </div>
-        </div>
-
-        <div class="nats-form-row">
-          <label><i class="fa fa-users"></i>Queue Group <span class="nats-badge nats-badge-optional">optional</span></label>
-          <input type="text" id="node-input-queueGroup" placeholder="e.g. workers">
-          <div class="form-tips">
-            Load balancing: Only one subscriber in the group receives each message. Leave empty for no queue group.
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Output Configuration -->
-    <div class="nats-section">
-      <div class="nats-section-header">
-        <div class="nats-section-title">
-          <i class="fa fa-sign-out"></i>
-          <span>Output Configuration</span>
-        </div>
-        <i class="fa fa-chevron-down nats-section-toggle"></i>
-      </div>
-      <div class="nats-section-content">
-        <div class="nats-form-row">
-          <label><i class="fa fa-file-code-o"></i>Parse As</label>
-          <select id="node-input-dataformat">
-            <option value="auto">Auto-Detect (JSON or String)</option>
-            <option value="json">JSON (force parsing)</option>
-            <option value="string">String (no parsing)</option>
-            <option value="buffer">Buffer (binary)</option>
-          </select>
-          <div class="form-tips">
-            Auto: Try JSON first, fallback to string | Buffer: For binary data
-          </div>
-        </div>
-      </div>
-    </div>
-
+<script type="text/html" data-template-name="nats-suite-subscribe">
+  <div class="form-row">
+    <label for="node-input-server"><i class="fa fa-server"></i> Server</label>
+    <input type="text" id="node-input-server" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-subscriptionMode"
+      ><i class="fa fa-tasks"></i> Mode</label
+    >
+    <select id="node-input-subscriptionMode">
+      <option value="static">Static</option>
+      <option value="dynamic">Dynamic</option>
+    </select>
+  </div>
+  <div class="form-row" id="nats-subject-row">
+    <label for="node-input-datapointid"
+      ><i class="fa fa-envelope"></i> Subject</label
+    >
+    <input
+      type="text"
+      id="node-input-datapointid"
+      placeholder="sensor.temperature or events.>"
+    />
+  </div>
+  <div class="form-row">
+    <label for="node-input-queueGroup"><i class="fa fa-users"></i> Queue</label>
+    <input type="text" id="node-input-queueGroup" placeholder="optional" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-dataformat"
+      ><i class="fa fa-file-code-o"></i> Output</label
+    >
+    <select id="node-input-dataformat">
+      <option value="auto">Auto (JSON or string)</option>
+      <option value="json">JSON</option>
+      <option value="string">String</option>
+      <option value="buffer">Buffer</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Name" />
   </div>
 </script>
 
+<!-- prettier-ignore -->
 <script type="text/markdown" data-help-name="nats-suite-subscribe">
-  Subscribes to messages from NATS subjects.
+Subscribes to a NATS subject and sends each message to the flow.
 
-  ### Subscription Modes
+### Inputs
 
-  - **Static:** Uses the configured subject. Input messages are ignored.
-  - **Dynamic:** Subject can be changed via `msg.topic` or `msg.subject`
+: topic (string) : Dynamic mode only - the subject to subscribe to (`msg.subject` also works).
+: queueGroup (string) : Dynamic mode only - the queue group for that subscription.
 
-  ### Queue Groups
+### Outputs
 
-  Queue groups enable load balancing across multiple subscribers. When a queue group is specified, only one subscriber in the group receives each message. This is useful for distributing work among multiple instances.
+: payload (any) : The message data, parsed as the Output setting says.
+: topic (string) : The subject the message arrived on.
+: _reply (string) : The reply subject, when the sender expects a reply.
+: headers (object) : NATS headers, when present.
 
-  - Configure a static queue group in the node settings
-  - Or set it dynamically via `msg.queueGroup` in Dynamic mode
-  - Leave empty for regular (non-queue) subscription
+### Details
 
-  ### Outputs
+**Mode.** _Static_ subscribes to the Subject field and ignores input messages. _Dynamic_ has an input: each message with `msg.topic` changes the subscription.
 
-  : payload (any) : The received message data (parsed based on format setting)
-  : topic (string) : The topic field value based on configuration
-  : _reply (string, optional) : Reply subject for request-reply patterns
-  : headers (object, optional) : NATS message headers (if present)
+**Queue group.** Only one subscriber in the group receives each message, which spreads work over several instances. Leave it empty for a plain subscription.
 
-  ### Dynamic Subscription
+**Output.** _Auto_ tries JSON and falls back to a string. _JSON_ forces parsing, _String_ does not parse, _Buffer_ gives binary data.
 
-  ```
-  // Change subscription via input message:
-  msg.topic = "sensor.temperature"
-  // or
-  msg.subject = "sensor.humidity"
+```
+msg.topic = "sensor.temperature";
+msg.queueGroup = "workers";
+```
 
-  // With queue group for load balancing:
-  msg.queueGroup = "workers"
-  ```
+Wildcards: `*` matches one token (`sensor.*.temperature`), `>` matches the rest (`sensor.>`).
 
-  ### Subject Wildcards
-
-  - `*` - matches a single token (e.g., `sensor.*.temperature`)
-  - `>` - matches one or more tokens (e.g., `sensor.>`)
+[NATS subjects and wildcards](https://docs.nats.io/nats-concepts/subjects)
 </script>

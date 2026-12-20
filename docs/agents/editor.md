@@ -1,11 +1,15 @@
 # Editor
 
-Runtime `.js` and editor `.html` share no code path. Every `defaults` key needs a matching `node-input-*` (or `node-config-input-*`) control; every control needs a default. Credentials go in Node-RED credentials, not exported properties.
+The runtime `.js` and the editor `.html` share no code. Each key in `defaults` needs a `node-input-*` control (or `node-config-input-*`). Each control needs a default. `npm run check:docs` also needs each option in the node help.
 
-Use Node-RED 5 theme variables (`--red-ui-*`). Do not hardcode hex backgrounds or text colors — they break dark theme.
+Put credentials in Node-RED credentials, not in exported properties.
 
-Help is `text/markdown`. Keep it aligned with actual operations, defaults, and errors.
+Use the Node-RED 5 theme variables (`--red-ui-*`). Do not use hex colors for backgrounds or text. They break the dark theme.
 
-Do not add a config-node picker for a type that does not exist (`bucketConfig` was this class of bug).
+The help is `text/markdown`. Keep it equal to the real operations, defaults, and errors. Give each hard option one explanation, one example, and one link to docs.nats.io. Write in simplified technical English: short sentences, active voice, one meaning for each word.
 
-Editor defaults initialize **new** nodes only. Missing properties on old JSON are not backfilled — this project does not keep legacy fallbacks.
+Do not add a config-node picker for a type that does not exist.
+
+The editor defaults apply to new nodes only. Old flow JSON is not filled in. The project keeps no legacy fallback.
+
+After a `.html` change, reload the editor with `Ctrl+Shift+R` and look at both themes. A DOM assertion is not visual proof.
