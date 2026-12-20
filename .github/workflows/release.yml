@@ -84,6 +84,7 @@ jobs:
     environment: release
     permissions:
       id-token: write # the OIDC identity of npm trusted publishing
+      contents: write # attach the published file to the GitHub Release
     steps:
       # No checkout and no project code: this job holds the OIDC identity.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -97,3 +98,9 @@ jobs:
       - name: Publish the file
         working-directory: package
         run: npm publish ./*.tgz --provenance --access public
+      - name: Attach the file to the GitHub Release
+        working-directory: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" ./*.tgz --repo "$GITHUB_REPOSITORY"

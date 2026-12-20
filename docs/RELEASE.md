@@ -18,7 +18,7 @@ Run these checks on the exact commit that you release:
 2. Merge to `main`.
 3. Create a GitHub Release with the tag `v<version>`. The workflow `.github/workflows/release.yml` stops if the tag and `package.json` differ.
 
-Publish only from that workflow, over OIDC trusted publishing with provenance. The job `pack` checks that the tagged commit is on `main`, runs the tests again and packs one tarball. The job `publish` waits for approval of the GitHub environment `release`, then publishes exactly that tarball. It has no checkout. Do not publish from a laptop or an agent session. Do not put an `NPM_TOKEN` in GitHub.
+Publish only from that workflow, over OIDC trusted publishing with provenance. The job `pack` checks that the tagged commit is on `main`, runs the tests again and packs one tarball. The job `publish` waits for approval of the GitHub environment `release`, then publishes exactly that tarball and attaches it to the GitHub Release. It has no checkout. Do not publish from a laptop or an agent session. Do not put an `NPM_TOKEN` in GitHub.
 
 The npm name is `@pauldeng/node-red-contrib-nats-suite`. The name without the scope belongs to another package.
 
