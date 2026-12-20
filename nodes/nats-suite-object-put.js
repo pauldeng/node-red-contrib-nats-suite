@@ -6,6 +6,7 @@ const { resolveServer } = require('../lib/connect');
 const { toNats, objInfo } = require('../lib/headers');
 const { attachStatus } = require('../lib/status');
 const { objectOptions, openBucket } = require('../lib/bucket');
+const { once } = require('../lib/once');
 const { pick } = require('../lib/source');
 
 // eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
@@ -26,7 +27,6 @@ module.exports = function (RED) {
     this.replicas = parseInt(config.replicas) || 1;
     this.compression = !!config.compression;
 
-    let objectStore = null;
     const CONNECTED = { fill: 'green', shape: 'dot', text: 'connected' };
     const ok = text => ({ fill: 'green', shape: 'dot', text });
 
@@ -38,12 +38,12 @@ module.exports = function (RED) {
       });
 
     // Get or create the configured bucket (Objm#create is create-or-open).
-    const getObjectStore = async () => {
-      if (objectStore) return objectStore;
-      const nc = await node.serverConfig.getConnection();
-      objectStore = await new Objm(nc).create(node.bucket, objectOptions(node));
-      return objectStore;
-    };
+    const getObjectStore = once(async () =>
+      new Objm(await node.serverConfig.getConnection()).create(
+        node.bucket,
+        objectOptions(node)
+      )
+    );
 
     // Bucket operations: each returns { payload, status }. info/delete/seal
     // OPEN the bucket: a missing one is BUCKET_NOT_FOUND, never created.

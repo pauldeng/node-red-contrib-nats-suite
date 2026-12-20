@@ -6,6 +6,7 @@ const { fromNats, objInfo } = require('../lib/headers');
 const { attachStatus } = require('../lib/status');
 const { openBucket } = require('../lib/bucket');
 const { createWatcher } = require('../lib/watch');
+const { once } = require('../lib/once');
 const { pick } = require('../lib/source');
 
 // eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
@@ -19,16 +20,12 @@ module.exports = function (RED) {
 
     this.bucket = config.bucket || '';
 
-    let objectStore = null;
     let watchSetupTask = null;
 
     // An existing bucket only: a missing one is BUCKET_NOT_FOUND.
-    const getObjectStore = async () => {
-      if (objectStore) return objectStore;
-      const nc = await node.serverConfig.getConnection();
-      objectStore = await openBucket(new Objm(nc), node.bucket);
-      return objectStore;
-    };
+    const getObjectStore = once(async () =>
+      openBucket(new Objm(await node.serverConfig.getConnection()), node.bucket)
+    );
 
     const watcher = createWatcher(node, {
       open: async () =>
@@ -107,11 +104,16 @@ module.exports = function (RED) {
         return new Error(`Object not found: ${objectName}`);
       }
 
-      const chunks = [];
-      for await (const chunk of obj.data) chunks.push(chunk);
+      // One buffer of the final size: no chunk list and no concat copy.
+      const data = Buffer.allocUnsafe(obj.info.size);
+      let at = 0;
+      for await (const chunk of obj.data) {
+        data.set(chunk, at);
+        at += chunk.length;
+      }
 
       Object.assign(msg, {
-        payload: decode(Buffer.concat(chunks)),
+        payload: decode(data.subarray(0, at)),
         info: objInfo(obj.info),
         operation: 'GET',
         objectName,
@@ -174,7 +176,7 @@ module.exports = function (RED) {
         closeError = err;
       } finally {
         this.serverConfig.unregisterConnectionUser(node.id);
-        objectStore = null;
+        getObjectStore.reset();
         node.status({});
         done(closeError);
       }

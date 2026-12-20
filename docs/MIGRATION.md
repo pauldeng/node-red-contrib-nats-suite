@@ -102,6 +102,13 @@ threshold options. Change flows that read them.
 | Getter on a missing bucket         | bucket was created | `BUCKET_NOT_FOUND`    |
 | Server list with user info         | accepted           | `URL_HAS_CREDENTIALS` |
 
+## `kv get` history limit keeps the newest revisions
+
+`msg._history` now holds the last **History limit** revisions of the key,
+oldest first. Before, it held the first revisions. A flow that read
+`msg._history[0]` as the current value gets the oldest of the kept revisions;
+use `msg.payload` for the current value.
+
 ## TLS file errors
 
 A TLS file (CA, certificate or key) that cannot be read now stops the

@@ -223,6 +223,7 @@ describe('kv-get and kv-put', () => {
       'ttl',
       'nottl',
       'lazy',
+      'burst',
       'mgmt',
       'mgmt2',
       'inc',
@@ -323,6 +324,7 @@ describe('kv-get and kv-put', () => {
     ttlKeep: I('ttl6', s('key', 'keep'), s('payload', 'v')),
     noTtl: I('nottl', s('key', 'k'), s('payload', 'v')),
     lazy: I('lazy', s('key', 'k'), s('payload', 'x')),
+    burst: I('burst', s('key', 'k'), s('payload', 'x')),
     lazyBig: I('lazy', s('key', 'big'), s('payload', '123456789')),
     mCreate: I(
       'mgmt',
@@ -479,6 +481,7 @@ describe('kv-get and kv-put', () => {
         createMarkerTTL: '6s',
       }),
       put('nottl', b.nottl, { operation: 'create', createMarkerTTL: '1s' }),
+      put('burst', b.burst),
       put('lazy', b.lazy, {
         history: 3,
         maxAge: 60,
@@ -591,11 +594,11 @@ describe('kv-get and kv-put', () => {
       [2, { n: 2 }, 'PUT'],
       [3, { n: 3 }, 'PUT'],
     ]);
-    // Stopping at historyLimit is a success, not an error.
+    // historyLimit keeps the most recent revisions, oldest first.
     const lim = await fire(step.rtGet2, m => m.operation === 'GET');
     assert.deepEqual(hist(lim), [
-      [1, { n: 1 }, 'PUT'],
       [2, { n: 2 }, 'PUT'],
+      [3, { n: 3 }, 'PUT'],
     ]);
     const plain = await fire(step.rtPlain, m => m.operation === 'GET');
     assert.equal(plain._history, undefined);
@@ -772,6 +775,22 @@ describe('kv-get and kv-put', () => {
       'JetStreamApiError: message size exceeds maximum allowed',
       undefined,
     ]);
+  });
+
+  test('a burst of first messages creates the bucket once', async () => {
+    const creates = [];
+    const sub = nc.subscribe('$JS.API.STREAM.CREATE.>', {
+      callback: (_, m) => creates.push(m.subject),
+    });
+    const n = 200;
+    let seen = 0;
+    const all = red.waitForDebug(d => d.id === 'dbg' && ++seen === n);
+    await Promise.all(
+      Array.from({ length: n }, () => red.inject(`i-${step.burst}`))
+    );
+    await all;
+    sub.unsubscribe();
+    assert.equal(creates.length, 1);
   });
 
   test('bucket operations', async () => {

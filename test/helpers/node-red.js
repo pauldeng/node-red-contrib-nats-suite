@@ -113,7 +113,14 @@ async function startNodeRed({
     if (stopping) throw new Error('Node-RED stopped during startup');
     child = spawn(
       process.execPath,
-      [require.resolve('node-red/red.js'), '-u', userDir, '-s', settingsFile],
+      [
+        ...(process.env.NODE_RED_NODE_ARGS?.split(' ') ?? []), // opt-in: --cpu-prof etc.
+        require.resolve('node-red/red.js'),
+        '-u',
+        userDir,
+        '-s',
+        settingsFile,
+      ],
       {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, NODE_ENV: 'test' },

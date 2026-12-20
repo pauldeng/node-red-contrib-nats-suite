@@ -59,23 +59,24 @@ module.exports = function (RED) {
       }
     }
 
+    // Static config headers, parsed once at deploy.
+    let staticHeaders = {};
+    if (config.enableHeaders && config.headers?.trim()) {
+      try {
+        staticHeaders = JSON.parse(config.headers);
+      } catch (err) {
+        node.warn(
+          `[NATS-SUITE PUBLISH] Failed to parse static headers: ${err.message}`
+        );
+      }
+    }
+
     // Merge static config headers with dynamic msg.headers into a NATS MsgHdrs
     function buildHeaders(msg) {
       if (!config.enableHeaders) return undefined;
-      let headersObj = {};
-      if (config.headers && config.headers.trim() !== '') {
-        try {
-          headersObj = { ...JSON.parse(config.headers) };
-        } catch (err) {
-          node.warn(
-            `[NATS-SUITE PUBLISH] Failed to parse static headers: ${err.message}`
-          );
-        }
-      }
-      if (msg.headers && typeof msg.headers === 'object') {
-        headersObj = { ...headersObj, ...msg.headers };
-      }
-      return toNats(headersObj);
+      const dynamic =
+        msg.headers && typeof msg.headers === 'object' ? msg.headers : {};
+      return toNats({ ...staticHeaders, ...dynamic });
     }
 
     // Show a transient status, then fall back to 'connected'

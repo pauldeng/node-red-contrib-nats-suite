@@ -79,7 +79,20 @@ A difference inside the run-to-run range is "no change".
 
 ## Hot spots
 
-No runtime code changed in T9.
 No operation shows a cost above the round-trip floor, except the 5 MiB object transfer and the 10000-message burst.
 Both improved with nats.js 3.5.0.
 There is no measured gain to chase.
+
+## CPU and allocation
+
+Reproduce: `NODE_RED_NODE_ARGS="--cpu-prof --heap-prof" node scripts/profile.js --new-ops`. The test helper passes the variable to the Node-RED child. Node writes `.cpuprofile` and `.heapprofile` files on exit.
+
+- **CPU share (whole run, 10 s):** idle 68%, Node core 11%, native 6%, Node-RED and its libraries 5%, nats.js 5%, GC 2%, this package 1.9%. Without idle time this package is about 6%.
+- **Top hot spots:** socket `writeBuffer` (3%), module loading at start-up, and `lib/payload.js` `fromMsg` (2.1-2.5% of active CPU, see below). Request errors in nats.js cost 1%, from `Error` stack capture.
+- **Allocation:** the heap profile shows live memory at exit (42 MiB). Node core and module loading hold most of it. This package holds less than 1 MiB. It has no large allocation site.
+- **Growth check** (heap after forced GC, RSS): start 43.4 MiB, 152 MiB. After 10k messages 44.2, 206. After 50k messages 44.6, 228. After 20 redeploys 45.4, 229. After 100 redeploys 41.3, 227. There is no growth per message or per redeploy.
+- **`fromMsg`:** 2.1-2.5% of active CPU in 4 runs. The UTF-8 decode (`msg.string()`) is only 0.02-0.14%. The ticks are at `lib/payload.js:35`, the `JSON.parse` call. The workload sends plain strings through `auto` detection, so each message throws and catches one `JSON.parse` error. Real JSON payloads do not pay this cost. This is a report only. No decision is made here.
+- **`node.status()` per message:** the `Node.status` frame is 0.63-0.77% of active CPU in 4 runs (5000 watch entries, 5000 service requests, 10000 messages each). It is not a hot spot.
+- **Static headers `JSON.parse` per message:** `enableHeaders` on, 3 headers, 3 runs of 3 bursts: 11032-17308 messages per second (median 14189). Headers off: 17009-21331 (median 18735). Headers on is about 25% slower, with noise. The node parsed the static header text again for each message; it now parses it once at deploy. The difference was not measured again.
+
+No profiling experiment led to a code change. The Big-O fixes of this stage are: `object-get` reads one buffer, `kv-get` history has a limit, `watch` retries, and the bucket/stream init fix.

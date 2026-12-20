@@ -240,6 +240,8 @@ A watch on a bucket that does not exist yet waits for it (status "waiting for bu
 **Pattern** is a key or a wildcard such as `config.*`; empty watches all keys.
 Separate several patterns with commas for a multi-key watch (server 2.10 or later).
 
+**Include revision history** adds `msg._history`: the last **History limit** revisions of the key, oldest first.
+
 **Include** `All history` sends the existing revisions before the live updates; `Updates only` skips the initial values.
 
 **Headers only** sends the metadata without the value. **Resume from** restarts a watcher at a remembered revision; leave 0 to start fresh.

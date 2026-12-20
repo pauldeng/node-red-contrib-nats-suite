@@ -40,6 +40,7 @@ new NATS features. It needs Node.js 24 and nats-server 2.14 or later. Read
 
 ### Fixed
 
+- A burst of messages before a bucket or stream is ready opens it once.
 - Header names such as `__proto__` and `constructor` are plain names on every path. An array header value is sent as several values. Several received values arrive as an array.
 - `stream-publisher` drops `Nats-Stream-Source`, so nats-server 2.15 accepts a forwarded message.
 - An object-store watch event with headers no longer stops the watcher.
@@ -48,6 +49,8 @@ new NATS features. It needs Node.js 24 and nats-server 2.14 or later. Read
 - `service`: a flow saved before the Discovery filter existed no longer uses `serviceName` as the filter.
 - `msg` overrides are capped: Request many wait and stall 60000 ms, count 10000; consumer batch size 10000 and `expires` 60000 ms.
 - No node starts a child process or writes a file.
+- `kv get`: **History limit** now keeps the most recent revisions. Before, it kept the oldest ones, so a limit of 1 returned the first value ever written.
+- `object get` holds one copy of the object in memory, not two.
 
 ### Limits
 

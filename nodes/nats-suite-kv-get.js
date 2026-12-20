@@ -5,6 +5,7 @@ const { resolveServer } = require('../lib/connect');
 const { attachStatus, flash } = require('../lib/status');
 const { openBucket } = require('../lib/bucket');
 const { createWatcher } = require('../lib/watch');
+const { once } = require('../lib/once');
 const { pick } = require('../lib/source');
 
 // eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
@@ -19,17 +20,13 @@ module.exports = function (RED) {
 
     this.bucket = config.bucket || '';
 
-    let kvStore = null;
     let watchSetupTask = null;
     const CONNECTED = { fill: 'green', shape: 'dot', text: 'connected' };
 
     // An existing bucket only: a missing one is BUCKET_NOT_FOUND.
-    const getKVBucket = async () => {
-      if (kvStore) return kvStore;
-      const nc = await node.serverConfig.getConnection();
-      kvStore = await openBucket(new Kvm(nc), node.bucket);
-      return kvStore;
-    };
+    const getKVBucket = once(async () =>
+      openBucket(new Kvm(await node.serverConfig.getConnection()), node.bucket)
+    );
 
     const parseValue = value => {
       if (!config.parseJSON || typeof value !== 'string') return value;
@@ -97,7 +94,8 @@ module.exports = function (RED) {
         cause: err,
       });
 
-    // The last `limit` revisions of a key.
+    // The last `limit` revisions of a key, oldest first. nats.js delivers the
+    // oldest first; only the last `limit` are kept while iterating.
     const readHistory = async (kv, key) => {
       const limit = parseInt(config.historyLimit) || 1;
       const history = [];
@@ -109,12 +107,13 @@ module.exports = function (RED) {
             created: iso(h.created),
             operation: h.operation,
           });
-          if (history.length >= limit) break;
+          // Trim in batches: linear time, at most 2 x limit entries held.
+          if (history.length >= 2 * limit) history.splice(0, limit);
         }
       } catch (err) {
         throw incomplete('KV_HISTORY_INCOMPLETE', 'history', err);
       }
-      return history;
+      return history.slice(-limit);
     };
 
     const getValue = async key => {
@@ -234,7 +233,7 @@ module.exports = function (RED) {
         closeError = err;
       } finally {
         this.serverConfig.unregisterConnectionUser(node.id);
-        kvStore = null;
+        getKVBucket.reset();
         node.status({});
         done(closeError);
       }

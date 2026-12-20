@@ -5,6 +5,7 @@ const { JetStreamApiCodes, JetStreamApiError } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
 const { attachStatus, flash } = require('../lib/status');
 const { kvOptions, openBucket } = require('../lib/bucket');
+const { once } = require('../lib/once');
 const { pick } = require('../lib/source');
 
 // eslint-disable-next-line max-lines-per-function -- module wrapper (exempt from the length limit)
@@ -30,17 +31,16 @@ module.exports = function (RED) {
     this.storage = config.storage || 'file';
     this.bucketMarkerTTL = parseInt(config.bucketMarkerTTL) || 0;
 
-    let kvStore = null;
     const CONNECTED = { fill: 'green', shape: 'dot', text: 'connected' };
     const ok = text => ({ fill: 'green', shape: 'dot', text });
 
     // Get or create the configured bucket (Kvm#create is create-or-open).
-    const getKVBucket = async () => {
-      if (kvStore) return kvStore;
-      const nc = await node.serverConfig.getConnection();
-      kvStore = await new Kvm(nc).create(node.bucket, kvOptions(node));
-      return kvStore;
-    };
+    const getKVBucket = once(async () =>
+      new Kvm(await node.serverConfig.getConnection()).create(
+        node.bucket,
+        kvOptions(node)
+      )
+    );
 
     const prepareValue = value =>
       config.stringifyJSON && typeof value === 'object'
@@ -237,7 +237,7 @@ module.exports = function (RED) {
     node.on('close', function (done) {
       detachStatus();
       this.serverConfig.unregisterConnectionUser(node.id);
-      kvStore = null;
+      getKVBucket.reset();
       node.status({});
       done();
     });
