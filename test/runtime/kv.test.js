@@ -350,7 +350,7 @@ describe('kv-get and kv-put', () => {
     incHist: I('inchist'),
     mInfoMissing: I('mgmt', s('operation', 'bucket-info'), s('bucket', b.nope)),
     mDeleteMissing: I(
-      'mgmt',
+      'mgmtnb',
       s('operation', 'bucket-delete'),
       s('bucket', b.nope)
     ),
@@ -845,7 +845,7 @@ describe('kv-get and kv-put', () => {
       bytes: 0,
       markerTTL: 2000,
     });
-    const list = await fire(step.mList, m => m.operation === 'bucket-list');
+    const list = await fire(step.mList, m => m.operation === 'BUCKET-LIST');
     assert.equal(list.count, list.payload.length);
     assert.ok(list.payload.some(x => x.name === b.mgmt));
     const del = await fire(step.mDelete, m => m.payload?.success === true);
@@ -865,7 +865,7 @@ describe('kv-get and kv-put', () => {
     for (const [id, src] of [
       [step.getMissing, 'getmissing'],
       [step.mInfoMissing, 'mgmt'],
-      [step.mDeleteMissing, 'mgmt'],
+      [step.mDeleteMissing, 'mgmtnb'],
     ])
       assert.deepEqual(err(await caught(id, src)), [
         `Error: Bucket not found: ${b.nope}`,

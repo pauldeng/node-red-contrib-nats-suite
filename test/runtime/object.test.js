@@ -330,6 +330,8 @@ describe('object-get and object-put', () => {
       inject('l-get-a', 'lget', [['objectName', 'a', 'str']]),
       // bucket admin: the node's own bucket is A; msg.bucket wins
       put('admin', A),
+      // seal and delete of a msg.bucket need a node with no configured bucket
+      put('adminnb', ''),
       ...[
         ['create', { operation: 'bucket-create' }],
         ['info', { operation: 'bucket-info' }],
@@ -337,7 +339,7 @@ describe('object-get and object-put', () => {
         ['seal', { operation: 'seal' }],
         ['delete', { operation: 'bucket-delete' }],
       ].map(([n, p]) =>
-        inject(`ad-${n}`, 'admin', [
+        inject(`ad-${n}`, /seal|delete/.test(n) ? 'adminnb' : 'admin', [
           ['operation', p.operation, 'str'],
           ['bucket', `x${A}`, 'str'],
           ...(n === 'create' ? [['storage', 'file', 'str']] : []),
@@ -347,7 +349,7 @@ describe('object-get and object-put', () => {
       get('getmiss', `n${A}`),
       inject('miss-get', 'getmiss', [['objectName', 'o', 'str']]),
       ...['bucket-info', 'bucket-delete', 'seal'].map(op =>
-        inject(`miss-${op}`, 'admin', [
+        inject(`miss-${op}`, op === 'bucket-info' ? 'admin' : 'adminnb', [
           ['operation', op, 'str'],
           ['bucket', `n${A}`, 'str'],
         ])
@@ -737,7 +739,7 @@ describe('object-get and object-put', () => {
       ],
       [X, 1, 'number', state.num_deleted || 0]
     );
-    const list = await pass('ad-list', m => m.operation === 'bucket-list');
+    const list = await pass('ad-list', m => m.operation === 'BUCKET-LIST');
     assert.deepEqual(list.payload.find(b => b.name === X)?.objects, 1);
     const sealed = await pass('ad-seal', m => m.payload?.operation === 'seal');
     assert.deepEqual([sealed.payload.sealed, sealed.payload.bucket], [true, X]);
@@ -750,7 +752,7 @@ describe('object-get and object-put', () => {
       m => m.payload?.operation === 'bucket-delete'
     );
     assert.equal(removed.payload.success, true);
-    const after = await pass('ad-list', m => m.operation === 'bucket-list');
+    const after = await pass('ad-list', m => m.operation === 'BUCKET-LIST');
     assert.equal(
       after.payload.some(b => b.name === X),
       false
@@ -761,8 +763,8 @@ describe('object-get and object-put', () => {
     for (const [inj, id] of [
       ['miss-get', 'getmiss'],
       ['miss-bucket-info', 'admin'],
-      ['miss-bucket-delete', 'admin'],
-      ['miss-seal', 'admin'],
+      ['miss-bucket-delete', 'adminnb'],
+      ['miss-seal', 'adminnb'],
     ]) {
       const caught = await fire(inj, err(id, `Bucket not found: n${A}`));
       assert.equal(caught.error.code, 'BUCKET_NOT_FOUND');

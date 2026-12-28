@@ -427,7 +427,7 @@ Pulls messages from a JetStream consumer, with acknowledgment control, and manag
 ### Inputs
 
 : payload (any, optional) : any message triggers a pull in Consume mode
-: operation (string, optional) : overrides the Operation field
+: operation (string, optional) : overrides the Operation field. A value in capitals, such as `PUT`, is the result of an earlier node. This node ignores it.
 : stream (string, optional) : overrides the Stream field
 : consumer (string, optional) : overrides the Consumer field
 : config (object, optional) : native `ConsumerConfig` for create
@@ -454,8 +454,11 @@ Pulls messages from a JetStream consumer, with acknowledgment control, and manag
 : inProgress (function) : extends the Ack wait
 : redelivered (boolean) : `true` when the server delivered the message before
 : redelivery_count (number) : earlier deliveries (`0` on the first)
+: operation (string) : `GET-MESSAGE`, `GET-BATCH`, `LAST-FOR` or `LIST` after these operations
 
 The other operations send the result in `msg.payload`.
+
+**Purge and delete.** They cannot be undone. If `msg.stream` (or, for delete, `msg.consumer`) is not the name in the node, you get the error `TARGET_MISMATCH`, and nothing changes. With the default `default-stream` or `default-consumer`, the message names the target.
 
 ### Details
 

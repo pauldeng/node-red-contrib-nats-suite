@@ -4,6 +4,7 @@ const { setTimeout: sleep } = require('timers/promises');
 const { Svcm } = require('@nats-io/services');
 const { jetstreamManager } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
+const { command } = require('../lib/operation');
 const { attachStatus } = require('../lib/status');
 
 const RTT_TIMEOUT_MS = 5000;
@@ -471,7 +472,7 @@ module.exports = function (RED) {
       'nats-stats': async (msg, send) => {
         const statsType = msg.statsType || config.statsType || 'server';
         msg.payload = await getNatsStats(statsType);
-        msg.operation = 'nats-stats';
+        msg.operation = 'NATS-STATS';
         msg.statsType = statsType;
         blueStatus(`stats: ${statsType}`);
         send(msg);
@@ -484,7 +485,7 @@ module.exports = function (RED) {
             ? msg.serviceName || discoveryFilter
             : discoveryFilter;
         msg.payload = await collect(operation, name);
-        msg.operation = operation;
+        msg.operation = operation.toUpperCase();
         msg.count = msg.payload.length;
         blueStatus(`${msg.count} services`);
         send(msg);
@@ -497,8 +498,8 @@ module.exports = function (RED) {
         // through the endpoint handler, anything else here is ignored.
         const operation =
           config.mode === 'service'
-            ? msg.operation
-            : msg.operation || config.operation || config.mode || 'discover';
+            ? command(msg)
+            : command(msg) || config.operation || config.mode || 'discover';
         if (
           config.mode === 'service' &&
           !['start', 'stop', 'reset'].includes(operation)

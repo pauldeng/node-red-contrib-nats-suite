@@ -3,6 +3,7 @@
 const { readFile } = require('node:fs/promises');
 const { Objm } = require('@nats-io/obj');
 const { resolveServer } = require('../lib/connect');
+const { command, checkTarget } = require('../lib/operation');
 const { toNats, objInfo } = require('../lib/headers');
 const { attachStatus } = require('../lib/status');
 const { objectOptions, openBucket } = require('../lib/bucket');
@@ -101,7 +102,7 @@ module.exports = function (RED) {
             bytes: status.size || 0,
           });
         }
-        msg.operation = 'bucket-list';
+        msg.operation = 'BUCKET-LIST';
         msg.count = buckets.length;
         return { payload: buckets, status: `${buckets.length} buckets` };
       },
@@ -115,6 +116,10 @@ module.exports = function (RED) {
         const bucketName = msg.bucket || node.bucket || '';
         if (!bucketName && operation !== 'bucket-list') {
           return new Error('Bucket name required for operation');
+        }
+        if (operation === 'bucket-delete' || operation === 'seal') {
+          const mismatch = checkTarget(msg, { bucket: node.bucket });
+          if (mismatch) return mismatch;
         }
         const result = await BUCKET_OPS[operation](objm, bucketName, msg);
         msg.payload = result.payload;
@@ -257,7 +262,7 @@ module.exports = function (RED) {
       // what was attempted.
       let operation = 'put';
       try {
-        operation = msg.operation || config.operation || 'put';
+        operation = command(msg) || config.operation || 'put';
 
         if (Object.hasOwn(BUCKET_OPS, operation)) {
           done(await performBucketOperation(operation, msg, send));

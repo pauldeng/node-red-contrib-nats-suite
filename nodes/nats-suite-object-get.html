@@ -133,7 +133,7 @@ Gets objects from a NATS JetStream object store bucket, lists its objects, or wa
 ### Inputs
 
 : objectName (string) : the object to get, when the name comes from the message (`msg.name` and `msg.topic` also work)
-: operation (string) : overrides the operation - `get`, `list` or `watch`
+: operation (string) : overrides the operation - `get`, `list` or `watch`. A value in capitals, such as `PUT`, is the result of an earlier node. This node ignores it.
 
 ### Outputs
 

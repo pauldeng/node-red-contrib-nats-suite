@@ -221,7 +221,7 @@ Gets values from a NATS JetStream key-value bucket, or watches it for changes.
 ### Inputs
 
 : key (string) : the key to get, when the key comes from the message
-: operation (string) : overrides the operation - `get`, `watch`, `keys` or `list`
+: operation (string) : overrides the operation - `get`, `watch`, `keys` or `list`. A value in capitals, such as `PUT`, is the result of an earlier node. This node ignores it.
 
 ### Outputs
 

@@ -7,6 +7,7 @@ const {
   jetstreamManager,
 } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
+const { command, checkTarget } = require('../lib/operation');
 const { fromNats } = require('../lib/headers');
 const { capInt } = require('../lib/limits');
 const { attachStatus, flash } = require('../lib/status');
@@ -433,7 +434,7 @@ module.exports = function (RED) {
 
       // The content goes at the top level of msg, like a live consume.
       Object.assign(msg, {
-        operation: 'get-message',
+        operation: 'GET-MESSAGE',
         payload: fromMsg(stored, parseMode),
         stream: streamName,
         subject: stored.subject,
@@ -506,7 +507,7 @@ module.exports = function (RED) {
         throw directError(err);
       }
       Object.assign(msg, {
-        operation,
+        operation: operation.toUpperCase(),
         stream: streamName,
         payload: rows,
         count: rows.length,
@@ -515,6 +516,8 @@ module.exports = function (RED) {
     };
 
     const purge = async (msg, { streamName }) => {
+      const mismatch = checkTarget(msg, { stream: config.streamName });
+      if (mismatch) return mismatch;
       // Only JetStreamManager.streams has purge (not jsClient.streams.get()).
       await jsm.streams.purge(streamName, msg.options);
       msg.payload = { operation: 'purge', stream: streamName, success: true };
@@ -572,6 +575,11 @@ module.exports = function (RED) {
     };
 
     const deleteConsumer = async (msg, { streamName, consumerName }) => {
+      const mismatch = checkTarget(msg, {
+        stream: config.streamName,
+        consumer: config.consumerName,
+      });
+      if (mismatch) return mismatch;
       await jsm.consumers.delete(streamName, consumerName);
       msg.payload = {
         operation: 'delete',
@@ -588,7 +596,7 @@ module.exports = function (RED) {
       }
       Object.assign(msg, {
         payload: consumers,
-        operation: 'list',
+        operation: 'LIST',
         count: consumers.length,
       });
       setGreenStatus(`${consumers.length} consumers`);
@@ -701,7 +709,7 @@ module.exports = function (RED) {
     // Input handler - trigger consumption, stream or consumer management
     node.on('input', async (msg, send, done) => {
       try {
-        const operation = msg.operation || config.operation || 'consume';
+        const operation = command(msg) || config.operation || 'consume';
         if (Object.hasOwn(OPS, operation)) {
           done(await runOperation(operation, msg, send));
           return;

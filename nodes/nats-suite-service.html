@@ -405,7 +405,8 @@ Stats types:
 
 ### Dynamic Operations
 
-Send `msg.operation` to trigger:
+Send `msg.operation` to trigger one of these. A value in capitals, such as `PUT`, is the result of an earlier node. This node ignores it. The results of `discover`, `stats`, `ping` and `nats-stats` set `msg.operation` in capitals.
+
 
 - `discover` - find services
 - `stats` - get service stats

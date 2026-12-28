@@ -2,6 +2,18 @@
 
 <!-- markdownlint-disable MD024 -->
 
+## 2.0.1 – 2026-12-29
+
+### Fixed
+
+- You can wire one node to the next. A node no longer reads the result label in `msg.operation` (for example `GET` or `PUT`) as a command. It uses the operation in its dialog.
+- When a node names its own stream, consumer or bucket, a message from an earlier node can no longer move a delete, purge or seal to a different one.
+
+### Changed
+
+- All result labels in `msg.operation` are now in capitals: `BUCKET-LIST`, `LIST`, `BATCH-PUBLISH`, `GET-MESSAGE`, `GET-BATCH`, `LAST-FOR`, `NATS-STATS`, `DISCOVER`, `STATS` and `PING`. If your flow compares these values, change the comparison. Commands stay in lowercase.
+- Stream delete, stream purge, consumer delete, bucket delete and bucket seal now stop with the error `TARGET_MISMATCH` if `msg.stream`, `msg.consumer` or `msg.bucket` names a different target than the node. Nothing changes on the server. Delete the property before the node, or set the node name to its default (`default-stream`, `default-consumer` or an empty bucket).
+
 ## 2.0.0 – 2026-12-20
 
 Version 2.0.0 removes the server manager node, simplifies every node, and adds

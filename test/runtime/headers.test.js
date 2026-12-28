@@ -245,7 +245,7 @@ return msg;`,
     assert.deepEqual(one.multi, ['a', 'b']);
     await Promise.all([
       red.waitForDebug(
-        d => d.id === 'dbg' && d.msg?.operation === 'batch-publish'
+        d => d.id === 'dbg' && d.msg?.operation === 'BATCH-PUBLISH'
       ),
       red.inject('i-batch'),
     ]);
