@@ -28,18 +28,19 @@ Node-RED does not tell a node when the flow after it has finished a message. For
 
 ## The `lib/` helpers
 
-| File          | Use                                                                            |
-| ------------- | ------------------------------------------------------------------------------ |
-| `connect.js`  | Finds the server config node. Reports `NO_SERVER_CONFIG` on each input.        |
-| `status.js`   | Paints the node status from the connection status of the config node.          |
-| `subject.js`  | Checks a destination subject (see Subject policy).                             |
-| `payload.js`  | Encodes a value for a stream publish (auto format).                            |
-| `headers.js`  | Converts NATS headers to a plain object. A `__proto__` name stays a plain key. |
-| `duration.js` | Converts `30s`, `5m`, `2h`, `1d` to nanoseconds.                               |
-| `limits.js`   | Caps a number from `msg` at the editor maximum.                                |
-| `source.js`   | Picks a value from the config, `msg`, the topic, or the payload.               |
-| `bucket.js`   | Builds KV and Object Store bucket options. Finds missing buckets.              |
-| `watch.js`    | The watch loop that `kv-get` and `object-get` share.                           |
+| File           | Use                                                                            |
+| -------------- | ------------------------------------------------------------------------------ |
+| `connect.js`   | Finds the server config node. Reports `NO_SERVER_CONFIG` on each input.        |
+| `status.js`    | Paints the node status from the connection status of the config node.          |
+| `operation.js` | Reads `msg.operation` as a command and guards a target (`TARGET_MISMATCH`).    |
+| `subject.js`   | Checks a destination subject (see Subject policy).                             |
+| `payload.js`   | Encodes a value for a stream publish (auto format).                            |
+| `headers.js`   | Converts NATS headers to a plain object. A `__proto__` name stays a plain key. |
+| `duration.js`  | Converts `30s`, `5m`, `2h`, `1d` to nanoseconds.                               |
+| `limits.js`    | Caps a number from `msg` at the editor maximum.                                |
+| `source.js`    | Picks a value from the config, `msg`, the topic, or the payload.               |
+| `bucket.js`    | Builds KV and Object Store bucket options. Finds missing buckets.              |
+| `watch.js`     | The watch loop that `kv-get` and `object-get` share.                           |
 
 `publish` and `stream-publisher` encode payloads in different ways on purpose. `publish` uses an explicit `dataformat` and fails on an unknown one. `stream-publisher` detects the format.
 

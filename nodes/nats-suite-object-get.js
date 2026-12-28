@@ -2,6 +2,7 @@
 
 const { Objm } = require('@nats-io/obj');
 const { resolveServer } = require('../lib/connect');
+const { command } = require('../lib/operation');
 const { fromNats, objInfo } = require('../lib/headers');
 const { attachStatus } = require('../lib/status');
 const { openBucket } = require('../lib/bucket');
@@ -142,7 +143,7 @@ module.exports = function (RED) {
       // what was attempted.
       let operation = 'get';
       try {
-        operation = msg.operation || config.operation || 'get';
+        operation = command(msg) || config.operation || 'get';
         if (operation === 'watch') {
           await watcher.start();
           done();

@@ -449,6 +449,13 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
       }),
       consumer('gm', C.gm, { operation: 'get-message', useDirectGet: true }),
       consumer('mgmt', C.mgmt, { ackWait: '' }),
+      consumer('pur', purgeS),
+      // the default consumer name in the dialog: msg.consumer names the target
+      consumer(
+        'del',
+        { ...C.mgmt, consumer: 'default-consumer' },
+        { operation: 'delete' }
+      ),
       consumer('rst', C.rst, { ackPolicy: 'none', batchSize: 10 }),
       consumer('pin', C.pin, { priorityPolicy: 'pinned_client' }),
       consumer('rsm', C.rsm, { ackPolicy: 'none' }),
@@ -601,9 +608,9 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
   mstep('pause', [str('operation', 'pause'), str('consumer', m2)]);
   mstep('resume', [str('operation', 'resume'), str('consumer', m2)]);
   mstep('monitor', [str('operation', 'monitor'), str('consumer', m2)]);
-  mstep('delete', [str('operation', 'delete'), str('consumer', m2)]);
+  mstep('delete', [str('operation', 'delete'), str('consumer', m2)], 'del');
   mstep('bogus', [str('operation', 'bogus')]);
-  mstep('purge', [str('operation', 'purge'), str('stream', purgeS.stream)]);
+  mstep('purge', [str('operation', 'purge')], 'pur');
   // get-message (node `gm` has useDirectGet true in its config)
   const gmStep = (name, props, to = 'gm') => mstep(name, props, to);
   gmStep('gm-seq-direct', [
@@ -984,7 +991,7 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
           m.sequence,
           m.headers['x-test'],
         ],
-        ['get-message', { hello: 'gm' }, C.gm.stream, C.gm.subject, 1, 'hello']
+        ['GET-MESSAGE', { hello: 'gm' }, C.gm.stream, C.gm.subject, 1, 'hello']
       );
     }
     // msg.useDirectGet=false overrides the node's useDirectGet=true on a stream without allow_direct
@@ -1046,7 +1053,7 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
         list.payload.map(c => c.name).includes(m2),
         list.count >= 2,
       ],
-      ['list', true, true]
+      ['LIST', true, true]
     );
     assert.equal((await out('pause')).payload.paused, true);
     assert.equal((await jsm.consumers.info(mg.stream, m2)).paused, true);
@@ -1112,7 +1119,7 @@ return { payload: 'settled', call: msg.call, idx: msg.idx, consumer: msg.consume
     assert.deepEqual(
       [seq.operation, seq.count, seq.payload.map(r => [r.sequence, r.payload])],
       [
-        'get-batch',
+        'GET-BATCH',
         2,
         [
           [2, 'b2'],

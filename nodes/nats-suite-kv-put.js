@@ -3,6 +3,7 @@
 const { Kvm } = require('@nats-io/kv');
 const { JetStreamApiCodes, JetStreamApiError } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
+const { command, checkTarget } = require('../lib/operation');
 const { attachStatus, flash } = require('../lib/status');
 const { kvOptions, openBucket } = require('../lib/bucket');
 const { once } = require('../lib/once');
@@ -98,7 +99,7 @@ module.exports = function (RED) {
             bytes: status.size || 0,
           });
         }
-        msg.operation = 'bucket-list';
+        msg.operation = 'BUCKET-LIST';
         msg.count = buckets.length;
         return { payload: buckets, status: `${buckets.length} buckets` };
       },
@@ -112,6 +113,10 @@ module.exports = function (RED) {
         const bucketName = msg.bucket || node.bucket || '';
         if (!bucketName && operation !== 'bucket-list') {
           return new Error('Bucket name required for operation');
+        }
+        if (operation === 'bucket-delete') {
+          const mismatch = checkTarget(msg, { bucket: node.bucket });
+          if (mismatch) return mismatch;
         }
         const result = await BUCKET_OPS[operation](kvm, bucketName, msg);
         msg.payload = result.payload;
@@ -201,7 +206,7 @@ module.exports = function (RED) {
 
     node.on('input', async function (msg, send, done) {
       try {
-        const operation = msg.operation || config.operation || 'put';
+        const operation = command(msg) || config.operation || 'put';
 
         if (Object.hasOwn(BUCKET_OPS, operation)) {
           done(await performBucketOperation(operation, msg, send));

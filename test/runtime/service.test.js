@@ -453,7 +453,7 @@ describe('service', () => {
       obj: '{"a":1}',
     });
     // The library counts every request it dispatched, and not the node's error replies.
-    const stats = await pass('stats', m => m.operation === 'stats');
+    const stats = await pass('stats', m => m.operation === 'STATS');
     const ep = stats.payload[0].endpoints[0];
     assert.deepEqual(
       [stats.count, stats.payload[0].name, ep.name, ep.num_errors],
@@ -463,7 +463,7 @@ describe('service', () => {
   });
 
   test('discovery modes: discover, ping, msg.serviceName, stats', async () => {
-    const disc = await pass('disc', m => m.operation === 'discover');
+    const disc = await pass('disc', m => m.operation === 'DISCOVER');
     assert.equal(disc.count, 1);
     const [d] = disc.payload;
     assert.deepEqual(
@@ -480,18 +480,18 @@ describe('service', () => {
       d.endpoints.map(e => [e.name, e.subject]),
       [['process', `${S1}.process`]]
     );
-    const ping = await pass('ping', m => m.operation === 'ping');
+    const ping = await pass('ping', m => m.operation === 'PING');
     assert.deepEqual(
       ping.payload.map(p => [p.name, p.type]),
       [[S1, 'io.nats.micro.v1.ping_response']]
     );
     // msg.serviceName wins over the configured filter.
-    const other = await pass('ping-s2', m => m.operation === 'ping');
+    const other = await pass('ping-s2', m => m.operation === 'PING');
     assert.deepEqual(
       other.payload.map(p => p.name),
       [S2]
     );
-    const stats = await pass('stats', m => m.operation === 'stats');
+    const stats = await pass('stats', m => m.operation === 'STATS');
     assert.equal(stats.payload[0].type, 'io.nats.micro.v1.stats_response');
     // An unknown operation reaches Catch with the msg.
     const bad = await fire(
@@ -502,7 +502,7 @@ describe('service', () => {
   });
 
   test('discovery prefix: the service answers under its prefix, not $SRV (nats.js 3.5.0)', async () => {
-    const found = await pass('dpfx', m => m.operation === 'discover');
+    const found = await pass('dpfx', m => m.operation === 'DISCOVER');
     assert.deepEqual(
       found.payload.map(s => s.name),
       [SP]
@@ -516,11 +516,11 @@ describe('service', () => {
   test('group endpoint: only under the group prefix; reset zeroes the library stats', async () => {
     for (let i = 0; i < 3; i++)
       await nc.request(`${group}.process`, '1', { timeout: 5000 });
-    const before = await pass('gstats', m => m.operation === 'stats');
+    const before = await pass('gstats', m => m.operation === 'STATS');
     assert.ok(before.payload[0].endpoints[0].num_requests >= 3);
     const reset = await pass('greset', m => m.payload?.operation === 'reset');
     assert.equal(reset.payload.success, true);
-    const after = await pass('gstats', m => m.operation === 'stats');
+    const after = await pass('gstats', m => m.operation === 'STATS');
     assert.equal(after.payload[0].endpoints[0].num_requests, 0);
   });
 
@@ -630,7 +630,7 @@ describe('service', () => {
       version: nc.info.version,
       id: nc.info.server_id,
     });
-    const conn = await pass('ns-conn', m => m.operation === 'nats-stats');
+    const conn = await pass('ns-conn', m => m.operation === 'NATS-STATS');
     assert.deepEqual(
       [
         conn.statsType,

@@ -1,0 +1,124 @@
+[
+  {
+    "id": "server-pool-example",
+    "type": "tab",
+    "label": "Server Pool Example",
+    "disabled": false,
+    "info": "Example for the nats-suite-server-pool node"
+  },
+  {
+    "id": "example-nats-server",
+    "type": "nats-suite-server",
+    "name": "NATS Server",
+    "server": "nats://localhost:4222",
+    "authMethod": "none"
+  },
+  {
+    "id": "comment-server-pool",
+    "type": "comment",
+    "z": "server-pool-example",
+    "name": "=== SERVER POOL ===",
+    "info": "Needs a NATS server on localhost:4222. Deploy, wait for the green status, then click an inject.\n\n1. Get Servers: the debug shows the server pool of the connection, for example [\"localhost:4222\"].\n2. Set Servers: replaces the pool with msg.payload, a list of host:port strings, and shows the new pool. Keep the current server in the list, or the connection moves to another server.",
+    "x": 140,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "inject-get-servers",
+    "type": "inject",
+    "z": "server-pool-example",
+    "name": "1. Get Servers",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 140,
+    "y": 100,
+    "wires": [["pool-get"]]
+  },
+  {
+    "id": "pool-get",
+    "type": "nats-suite-server-pool",
+    "z": "server-pool-example",
+    "name": "Get Servers",
+    "server": "example-nats-server",
+    "operation": "get-servers",
+    "x": 380,
+    "y": 100,
+    "wires": [["debug-get-servers"]]
+  },
+  {
+    "id": "debug-get-servers",
+    "type": "debug",
+    "z": "server-pool-example",
+    "name": "Server Pool",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 600,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "inject-set-servers",
+    "type": "inject",
+    "z": "server-pool-example",
+    "name": "2. Set Servers",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "[\"localhost:4222\"]",
+    "payloadType": "json",
+    "x": 140,
+    "y": 160,
+    "wires": [["pool-set"]]
+  },
+  {
+    "id": "pool-set",
+    "type": "nats-suite-server-pool",
+    "z": "server-pool-example",
+    "name": "Set Servers",
+    "server": "example-nats-server",
+    "operation": "set-servers",
+    "x": 380,
+    "y": 160,
+    "wires": [["debug-set-servers"]]
+  },
+  {
+    "id": "debug-set-servers",
+    "type": "debug",
+    "z": "server-pool-example",
+    "name": "New Server Pool",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 600,
+    "y": 160,
+    "wires": []
+  }
+]

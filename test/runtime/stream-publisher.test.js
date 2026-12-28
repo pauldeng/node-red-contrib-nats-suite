@@ -815,7 +815,7 @@ return msg;`,
   test('batch-publish: atomic commit, atomic abort, client-side rejections', async () => {
     const total = async () => (await jsm.streams.info(S('PUB'))).state.messages;
     const before = await total();
-    const ok = await fire('b-ok', m => m.operation === 'batch-publish');
+    const ok = await fire('b-ok', m => m.operation === 'BATCH-PUBLISH');
     assert.equal(ok.error, undefined);
     assert.equal(ok.payload.count, 4);
     assert.equal(await total(), before + 4);
@@ -916,7 +916,7 @@ return msg;`,
       [info.payload.stream, info.payload.state.messages],
       [S('OPS'), 2]
     );
-    const list = await op('list');
+    const list = await op('list', m => m.operation === 'LIST');
     assert.deepEqual(
       [list.count, list.payload[0].name, list.payload[0].messages],
       [1, S('OPS'), 2]

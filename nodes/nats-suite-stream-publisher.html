@@ -697,7 +697,7 @@ Publishes messages to a JetStream stream, or manages streams (create, update, in
 : cancelSchedule (object, optional) : alias for `msg.options.cancelSchedule`
 : expectLastMsgID (string, optional) : reject the publish unless the stream's last message ID matches; overrides Expect msg ID
 : expectLastSequence (number, optional) : reject the publish unless the stream's last sequence matches; overrides Expect seq
-: operation (string, optional) : `increment`, `create`, `update`, `info`, `delete`, `purge`, `list`, `batch-publish`; overrides the Operation field
+: operation (string, optional) : `increment`, `create`, `update`, `info`, `delete`, `purge`, `list`, `batch-publish`; overrides the Operation field. A value in capitals, such as `PUT`, is the result of an earlier node. This node ignores it.
 : stream (string, optional) : stream name; overrides the Stream field
 : subjects (string[] | string, optional) : subjects of the stream, for create and update
 : retention, maxMessages, maxBytes, maxAge : stream limits, for create and update
@@ -711,7 +711,7 @@ Publishes messages to a JetStream stream, or manages streams (create, update, in
 : subject (string) : the subject of the published message
 : published (boolean) : `true` when the publish succeeded
 : _duplicate (boolean, optional) : `true` when the server found a duplicate
-: operation (string) : the operation that ran
+: operation (string) : `LIST` or `BATCH-PUBLISH` after these operations
 : config (object, optional) : the stream configuration (info, create, update)
 : state (object, optional) : message count, bytes and other state (info)
 
@@ -719,7 +719,7 @@ Publishes messages to a JetStream stream, or manages streams (create, update, in
 
 **Create stream if missing** (publish): the node creates the stream at start and after a reconnect, with the settings on the Advanced tab. Turn it off when the stream exists.
 
-**Operations.** Create and Update use the settings on the Advanced tab. To change only the subjects, send Update with `msg.subjects`. Delete removes the stream and its messages. Purge removes the messages and keeps the stream. Batch publish sends `msg.batch` as one atomic batch: the stream needs "Allow atomic batch", the server stops an incomplete batch after 10 seconds, and a batch has at most 1000 messages and a stream at most 50 open batches. Nothing is stored unless the whole batch commits.
+**Operations.** Create and Update use the settings on the Advanced tab. To change only the subjects, send Update with `msg.subjects`. Delete removes the stream and its messages. Purge removes the messages and keeps the stream. For Delete and Purge, a `msg.stream` that is not the Stream field gives the error `TARGET_MISMATCH`, and nothing changes. With the default `default-stream`, `msg.stream` names the stream. Batch publish sends `msg.batch` as one atomic batch: the stream needs "Allow atomic batch", the server stops an incomplete batch after 10 seconds, and a batch has at most 1000 messages and a stream at most 50 open batches. Nothing is stored unless the whole batch commits.
 
 **Settings that cannot change after creation:** Retention, Storage, Max consumers, Persist mode, Deny delete, Deny purge. "Allow message TTL" and "Allow message schedules" can only be turned on. Update does not show the fixed settings.
 

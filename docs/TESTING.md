@@ -34,6 +34,7 @@ npm run test:local                     # the full local tier
 
 | File                                                | It protects                                                           |
 | --------------------------------------------------- | --------------------------------------------------------------------- |
+| `test/runtime/chain.test.js`                        | one node wired to the next, `TARGET_MISMATCH`                         |
 | `test/runtime/publish.test.js`                      | payload bytes per format, subject precedence, request and reply       |
 | `test/runtime/subscribe.test.js`                    | subscribe output, queue groups, headers                               |
 | `test/runtime/stream-publisher.test.js`             | stream create and update, publish, batch, counters                    |

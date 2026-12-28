@@ -235,6 +235,8 @@ Uploads, deletes or links objects in a NATS JetStream object store bucket, and m
 ### Inputs
 
 : payload (any) : the data to upload
+: operation (string, optional) : overrides the Operation field. A value in capitals, such as `PUT`, is the result of an earlier node. This node ignores it.
+: bucket (string, optional) : the bucket for the bucket operations; overrides the Bucket field
 : objectName (string) : the object name, when the name comes from the message (`msg.name` and `msg.topic` also work)
 : contentType (string) : the content type
 : metadata (object) : additional metadata
@@ -245,12 +247,15 @@ Uploads, deletes or links objects in a NATS JetStream object store bucket, and m
 
 : info (object) : the object info (size, chunks, and so on)
 : size (number) : the object size in bytes
+: operation (string) : `PUT`, `DELETE`, `LINK` or `BUCKET-LIST`
 
 ### Details
 
 **Link** creates an entry that points to another object in this bucket (Link object) or to another bucket (Link bucket). Fill exactly one. The target must exist. The server rejects links to links.
 
 **Seal** stops all later changes to the bucket (puts, deletes, links). It cannot be undone.
+
+**Seal and delete bucket.** A `msg.bucket` that is not the Bucket field of the node gives the error `TARGET_MISMATCH`, and nothing changes. With an empty Bucket field, `msg.bucket` names the bucket.
 
 Bucket settings on the Advanced tab show for `bucket-create`.
 Debug logging follows the server configuration.

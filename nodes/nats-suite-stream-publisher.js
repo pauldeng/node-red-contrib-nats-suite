@@ -8,6 +8,7 @@ const {
   jetstreamManager,
 } = require('@nats-io/jetstream');
 const { resolveServer } = require('../lib/connect');
+const { command, checkTarget } = require('../lib/operation');
 const { toNats, withTrace } = require('../lib/headers');
 const { checkSubject } = require('../lib/subject');
 const { attachStatus, flash } = require('../lib/status');
@@ -448,12 +449,16 @@ module.exports = function (RED) {
     };
 
     const deleteStream = async (msg, streamName) => {
+      const mismatch = checkTarget(msg, { stream: config.streamName });
+      if (mismatch) return mismatch;
       await jsm.streams.delete(streamName);
       msg.payload = { operation: 'delete', stream: streamName, success: true };
       flashStatus({ fill: 'green', shape: 'dot', text: 'stream deleted' });
     };
 
     const purgeStream = async (msg, streamName) => {
+      const mismatch = checkTarget(msg, { stream: config.streamName });
+      if (mismatch) return mismatch;
       await jsm.streams.purge(streamName, msg.options);
       msg.payload = { operation: 'purge', stream: streamName, success: true };
     };
@@ -469,7 +474,7 @@ module.exports = function (RED) {
         });
       }
       msg.payload = streams;
-      msg.operation = 'list';
+      msg.operation = 'LIST';
       msg.count = streams.length;
     };
 
@@ -542,7 +547,7 @@ module.exports = function (RED) {
       }
       // commit() options carry no expect field.
       const { headers } = batchItemOptions(last);
-      msg.operation = 'batch-publish';
+      msg.operation = 'BATCH-PUBLISH';
       msg.payload = await batch.commit(
         last.subject,
         toPayload(last.payload),
@@ -569,7 +574,7 @@ module.exports = function (RED) {
     const performStreamOperation = async (msg, send) => {
       try {
         await ensureJetStream();
-        const operation = msg.operation || config.operation || 'publish';
+        const operation = command(msg) || config.operation || 'publish';
         const streamName = msg.stream || config.streamName || '';
         if (!streamName && operation !== 'list') {
           return new Error('Stream name required for operation');
@@ -695,7 +700,7 @@ module.exports = function (RED) {
 
     node.on('input', async function (msg, send, done) {
       try {
-        const operation = msg.operation || config.operation || 'publish';
+        const operation = command(msg) || config.operation || 'publish';
         if (operation !== 'publish' && operation !== 'increment') {
           done(await performStreamOperation(msg, send));
           return;

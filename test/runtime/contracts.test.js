@@ -3,6 +3,7 @@
 // and stream-consumer in one flow) and 05 (service). The other three legacy
 // rows moved to publish.test.js (01), kv.test.js (03) and object.test.js (04);
 // settlement, destination subjects and R21 moved to the per-node files (T5d).
+// Also the shipped example 06 (server pool), which has no 1.0.1 version.
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,7 +13,7 @@ const { startNats } = require('../helpers/nats');
 
 const packageDir = path.resolve(__dirname, '../..');
 
-describe('1.0.1 example flows 02 and 05 (D4)', () => {
+describe('example flows 02 and 05 (1.0.1, D4) and 06', () => {
   let nats, red;
 
   before(async () => {
@@ -153,4 +154,31 @@ describe('1.0.1 example flows 02 and 05 (D4)', () => {
       });
     }
   }
+
+  test('06-server-pool.json: get returns the connected server, set replaces the pool', async () => {
+    // Both the config node and the set inject name the server.
+    const address = `127.0.0.1:${nats.port}`;
+    const flow = JSON.parse(
+      fs
+        .readFileSync(
+          path.join(packageDir, 'examples/06-server-pool.json'),
+          'utf8'
+        )
+        .replaceAll('localhost:4222', address)
+    );
+    const up = ['pool-get', 'pool-set'].map(id =>
+      red.waitForStatus(id, s => s.fill === 'green')
+    );
+    await Promise.all([...up, red.deploy(flow)]);
+    for (const [injectId, debugId] of [
+      ['inject-get-servers', 'debug-get-servers'],
+      ['inject-set-servers', 'debug-set-servers'],
+    ]) {
+      const [out] = await Promise.all([
+        red.waitForDebug(d => d.id === debugId),
+        red.inject(injectId),
+      ]);
+      assert.deepEqual(out.msg, [address]);
+    }
+  });
 });

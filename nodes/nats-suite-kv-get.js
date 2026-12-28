@@ -2,6 +2,7 @@
 
 const { Kvm } = require('@nats-io/kv');
 const { resolveServer } = require('../lib/connect');
+const { command } = require('../lib/operation');
 const { attachStatus, flash } = require('../lib/status');
 const { openBucket } = require('../lib/bucket');
 const { createWatcher } = require('../lib/watch');
@@ -211,7 +212,7 @@ module.exports = function (RED) {
     node.on('input', async function (msg, send, done) {
       try {
         // msg.operation takes precedence over the configured mode
-        const mode = msg.operation || config.mode;
+        const mode = command(msg) || config.mode;
         if (mode === 'get') await doGet(msg, send);
         else if (mode === 'keys' || mode === 'list') await doKeys(msg, send);
         else if (mode === 'watch') await watcher.start();
